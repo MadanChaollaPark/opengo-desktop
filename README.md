@@ -1,0 +1,30 @@
+# OpenGo Desktop
+
+An Apple Silicon macOS launcher and disk image for OpenGo. It starts the bundled local server and opens the familiar OpenGo interface in your default browser. From there, **Online play** opens Pandanet, Online Go Server, or PlayOK. The app bundles Node.js and KataGo. On first launch, the model downloads in the background and the app shows its progress while online play remains available.
+
+## Install the local test build
+
+Requirements are an Apple Silicon Mac with macOS 14 or later, a browser, and an internet connection for online play and the first KataGo model download.
+
+1. Open the DMG and drag **OpenGo.app** into **Applications**.
+2. Double-click **OpenGo**. The launcher stays in the Dock and opens the web interface as soon as the local server is ready.
+3. Use **OpenGo → Open OpenGo** to reopen the browser tab. Use **Quit OpenGo** to stop the server.
+
+The local test build is ad hoc signed. Developer ID signing and Apple notarization are needed for general distribution to other Macs.
+
+OpenGo normally serves on port 17471 over loopback. If that port is in use it tries ports 17472 through 17480. The model, settings, and startup log are stored in `~/Library/Application Support/OpenGo Desktop/`. If the model download fails, use **Install KataGo** in the browser to retry. Setup verifies the network checksum before installing it.
+
+## Rebuild
+
+Run `./scripts/build-dmg.sh` on Apple Silicon with Xcode and CMake installed. The script checks the pinned download hashes, builds a native arm64 KataGo with the Eigen CPU backend, bundles the arm64 Node.js runtime, and verifies the application signature and disk image. The DMG and its checksum are in `dist/`.
+
+`vendor/opengo.commit` pins the full OpenGo commit. The matching `vendor/opengo.bundle` contains its Git history so the build works from this repository alone. The packaging script archives the pinned server and web source into the app. Launch and packaging code live in this repository.
+
+For a manual review check, open `tests/sample.sgf` in OpenGo and select **Review game** once KataGo is ready. The 16-move sample should fill the graph and show the biggest win-rate swings.
+
+To verify a fresh runtime using the app's own Node.js binary, run this from the repo after installing the DMG. The isolation option blocks access to Homebrew's standard prefixes and the test uses an empty application data directory.
+
+```sh
+"/Applications/OpenGo.app/Contents/Helpers/node" \
+  tests/verify-runtime.mjs "/Applications/OpenGo.app" --isolate-homebrew
+```

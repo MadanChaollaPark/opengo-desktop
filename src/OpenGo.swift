@@ -1,0 +1,178 @@
+import AppKit
+import Darwin
+
+final class Launcher: NSObject, NSApplicationDelegate {
+    private var server: Process?
+    private var lifetimePipe: Pipe?
+    private var readyPipe: Pipe?
+    private var logFile: FileHandle?
+    private var startupOutput = ""
+    private var address: URL?
+    private var quitting = false
+    private var logURL: URL?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        installMenu()
+        startServer()
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        showOpenGo()
+        return false
+    }
+
+    @objc private func showOpenGo() {
+        if let address {
+            if !NSWorkspace.shared.open(address) {
+                showError("OpenGo is running, but macOS could not open the browser. Open \(address.absoluteString).")
+            }
+        } else if server == nil {
+            startServer()
+        }
+    }
+
+    private func installMenu() {
+        let bar = NSMenu()
+        let app = NSMenuItem()
+        bar.addItem(app)
+        let menu = NSMenu(title: "OpenGo")
+        let show = NSMenuItem(title: "Open OpenGo", action: #selector(showOpenGo), keyEquivalent: "o")
+        show.target = self
+        menu.addItem(show)
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Quit OpenGo", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        app.submenu = menu
+        NSApp.mainMenu = bar
+    }
+
+    private func startServer() {
+        guard let resources = Bundle.main.resourceURL else {
+            showError("The app bundle is missing its resources.")
+            return
+        }
+        let fileManager = FileManager.default
+        let support = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("OpenGo Desktop", isDirectory: true)
+        let log = support.appendingPathComponent("server.log")
+        logURL = log
+        do {
+            try fileManager.createDirectory(at: support, withIntermediateDirectories: true)
+            try Data().write(to: log)
+            logFile = try FileHandle(forWritingTo: log)
+
+            let helpers = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers", isDirectory: true)
+            let process = Process()
+            process.executableURL = helpers.appendingPathComponent("node")
+            process.arguments = [resources.appendingPathComponent("desktop-server.cjs").path]
+            process.currentDirectoryURL = support
+            var environment = ProcessInfo.processInfo.environment.filter {
+                !$0.key.hasPrefix("DYLD_") && !$0.key.hasPrefix("NODE_")
+            }
+            environment["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin"
+            environment["OPENGO_STATE_DIR"] = support.path
+            environment["OPENGO_KATAGO_EXECUTABLE"] = helpers.appendingPathComponent("katago").path
+            process.environment = environment
+
+            let ready = Pipe()
+            let lifetime = Pipe()
+            process.standardOutput = ready
+            process.standardError = logFile
+            process.standardInput = lifetime
+            readyPipe = ready
+            lifetimePipe = lifetime
+            server = process
+
+            ready.fileHandleForReading.readabilityHandler = { [weak self] handle in
+                let data = handle.availableData
+                if data.isEmpty {
+                    handle.readabilityHandler = nil
+                } else {
+                    DispatchQueue.main.async { self?.receive(data) }
+                }
+            }
+            process.terminationHandler = { [weak self] child in
+                DispatchQueue.main.async { self?.serverExited(child) }
+            }
+            try process.run()
+        } catch {
+            clearServer()
+            showError("The local server could not start. \(error.localizedDescription)")
+        }
+    }
+
+    private func receive(_ data: Data) {
+        guard !quitting else { return }
+        startupOutput += String(decoding: data, as: UTF8.self)
+        while let end = startupOutput.firstIndex(of: "\n") {
+            let line = String(startupOutput[..<end])
+            startupOutput.removeSubrange(...end)
+            let prefix = "OPENGO_READY "
+            if address == nil, line.hasPrefix(prefix), let url = URL(string: String(line.dropFirst(prefix.count))),
+                url.scheme == "http", url.host == "127.0.0.1", url.port != nil {
+                address = url
+                showOpenGo()
+            } else {
+                try? logFile?.write(contentsOf: Data((line + "\n").utf8))
+            }
+        }
+    }
+
+    private func serverExited(_ process: Process) {
+        guard server === process else { return }
+        clearServer()
+        if quitting {
+            NSApp.reply(toApplicationShouldTerminate: true)
+        } else {
+            showError("The local server quit (status \(process.terminationStatus)). Use Open OpenGo in the app menu to try again.")
+        }
+    }
+
+    private func clearServer() {
+        readyPipe?.fileHandleForReading.readabilityHandler = nil
+        try? readyPipe?.fileHandleForReading.close()
+        try? lifetimePipe?.fileHandleForWriting.close()
+        try? logFile?.close()
+        readyPipe = nil
+        lifetimePipe = nil
+        logFile = nil
+        server = nil
+        address = nil
+        startupOutput = ""
+    }
+
+    private func showError(_ message: String) {
+        let alert = NSAlert()
+        alert.messageText = "OpenGo"
+        if let logURL {
+            alert.informativeText = message + "\n\nLog: " + logURL.path
+        } else {
+            alert.informativeText = message
+        }
+        alert.alertStyle = .warning
+        NSApp.activate(ignoringOtherApps: true)
+        alert.runModal()
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let server, server.isRunning else { return .terminateNow }
+        quitting = true
+        server.terminate()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) {
+            if self.server === server && server.isRunning {
+                kill(server.processIdentifier, SIGKILL)
+            }
+        }
+        return .terminateLater
+    }
+}
+
+@main
+enum OpenGo {
+    static func main() {
+        let application = NSApplication.shared
+        let launcher = Launcher()
+        application.setActivationPolicy(.regular)
+        application.delegate = launcher
+        application.run()
+    }
+}

@@ -1,0 +1,45 @@
+'use strict';
+
+const path = require('node:path');
+
+if (!process.env.OPENGO_STATE_DIR || !process.env.OPENGO_KATAGO_EXECUTABLE) {
+  console.error('The OpenGo launcher must supply its data directory and bundled KataGo path.');
+  process.exit(1);
+}
+
+const { createServer } = require(path.join(__dirname, 'opengo/app/server/server.js'));
+const app = createServer();
+const preferredPort = Number(process.env.OPENGO_DESKTOP_PORT ?? 17471);
+let port = preferredPort;
+let stopping = false;
+
+function shutdown() {
+  if (stopping) return;
+  stopping = true;
+  app.close().then(() => process.exit(0), error => {
+    console.error(error);
+    process.exit(1);
+  });
+}
+
+app.server.on('error', error => {
+  if (!stopping && error.code === 'EADDRINUSE' && preferredPort > 0 && port < preferredPort + 9) {
+    app.server.listen(++port, '127.0.0.1');
+    return;
+  }
+  console.error('OpenGo could not start its local server:', error.message);
+  process.exit(1);
+});
+
+process.on('SIGTERM', shutdown);
+process.on('SIGINT', shutdown);
+// The launcher keeps the other end of the pipe open. Its exit also stops a
+// server that would otherwise survive a launcher crash or a forced quit.
+process.stdin.once('end', shutdown);
+process.stdin.resume();
+
+app.server.listen(port, '127.0.0.1', () => {
+  const actualPort = app.server.address().port;
+  console.log('OPENGO_READY http://127.0.0.1:' + actualPort + '/');
+  if (!app.startEngine()) app.startSetup();
+});
