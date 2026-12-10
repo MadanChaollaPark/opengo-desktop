@@ -1,6 +1,6 @@
 # OpenGo Desktop
 
-An Apple Silicon macOS launcher and disk image for OpenGo. It starts the bundled local server and opens the familiar OpenGo interface in your default browser. From there, **Online play** opens Pandanet, Online Go Server, PlayOK, or KGS. The app bundles Node.js and KataGo. On first launch, the model downloads in the background and the app shows its progress while online play remains available.
+An Apple Silicon macOS launcher and disk image for OpenGo. It starts the bundled local server and opens the familiar OpenGo interface in your default browser. From there, **Online play** opens Pandanet, Online Go Server, PlayOK, or KGS, and can launch Tygem's official web game room. The app bundles Node.js and KataGo. On first launch, the model downloads in the background and the app shows its progress while online play remains available.
 
 ## Install the local test build
 
