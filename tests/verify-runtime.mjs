@@ -44,7 +44,7 @@ try {
   const request = (pathname, init) => fetch(origin + pathname, { ...init, signal: cutoff }).then(ensureSuccess);
   const page = await request('').then(response => response.text());
   assert.match(page, />Online play<\/button>/);
-  for (const provider of ['pandanet', 'ogs', 'playok']) {
+  for (const provider of ['pandanet', 'ogs', 'playok', 'kgs']) {
     await request('api/' + provider);
   }
   let state;
