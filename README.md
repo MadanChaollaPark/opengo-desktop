@@ -2,6 +2,12 @@
 
 An Apple Silicon macOS launcher and disk image for OpenGo. It starts the bundled local server and opens the familiar OpenGo interface in your default browser. From there, **Online play** opens Pandanet, Online Go Server, PlayOK, or KGS, and can launch Tygem's official web game room. The app bundles Node.js and KataGo. On first launch, the model downloads in the background and the app shows its progress while online play remains available.
 
+## Find a game on Pandanet
+
+In **Online play → Pandanet**, sign in and choose **Pandanet Automatch** to search only that server. **Find opponent** lets you choose a board size, time control and handicap range. The queue count covers the same board and time across all ranks and rooms. OpenGo shows when Pandanet acknowledges your search and checks the entry about every 30 seconds. **Cancel search** withdraws it.
+
+On the Studio dashboard, **Automatch** searches across servers and stops the remaining searches when a game starts. The toolbar search times out after three minutes. For a longer Pandanet search, use **Find opponent → Start search**.
+
 ## Install the local test build
 
 Requirements are an Apple Silicon Mac with macOS 14 or later, a browser, and an internet connection for online play and the first KataGo model download.
