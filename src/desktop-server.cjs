@@ -48,6 +48,10 @@ app.server.on('error', error => {
     process.exit(constants.errno.EADDRINUSE);
   }
   console.error('OpenGo could not start its local server:', error.message);
+  // EPERM is 1 on macOS, indistinguishable from a generic startup failure.
+  if (error.syscall === 'listen' && (error.code === 'EPERM' || error.code === 'EACCES')) {
+    process.exit(constants.errno.EACCES);
+  }
   process.exit(1);
 });
 

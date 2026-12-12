@@ -10,7 +10,7 @@ exports.createServer = () => {
     console.log('bind', address, port);
     if (port < Number(process.env.FREE_PORT)) {
       const code = process.env.BIND_ERROR || 'EADDRINUSE';
-      const error = Object.assign(new Error(code), { code });
+      const error = Object.assign(new Error(code), { code, syscall: process.env.ERROR_SYSCALL });
       process.nextTick(() => server.emit('error', error));
     } else {
       server.address = () => ({ port });

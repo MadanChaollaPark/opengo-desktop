@@ -49,7 +49,7 @@ test('the launcher handles failures, reveals the log, and offers About, Retry, O
     source, '-o', executable,
   ], { env, stdio: 'pipe' });
 
-  await t.test('the launcher distinguishes unavailable server scripts from other status 1 exits', t => {
+  function startupFixture(t) {
     const cwd = testDirectory(t);
     const helpers = join(cwd, 'Contents/Helpers');
     const resources = join(cwd, 'Contents/Resources');
@@ -57,9 +57,9 @@ test('the launcher handles failures, reveals the log, and offers About, Retry, O
     mkdirSync(helpers, { recursive: true });
     mkdirSync(server, { recursive: true });
     symlinkSync(process.execPath, join(helpers, 'node'));
-    const launchFailure = () => {
-      const output = execFileSync(executable, ['--server-script-failure'], {
-        cwd, env: { ...env, TMPDIR: cwd, HOME: cwd, CFFIXED_USER_HOME: cwd }, encoding: 'utf8', timeout: 5000,
+    const launchFailure = (mode = '--server-script-failure', options = {}) => {
+      const output = execFileSync(executable, [mode], {
+        cwd, env: { ...env, TMPDIR: cwd, HOME: cwd, CFFIXED_USER_HOME: cwd, ...options }, encoding: 'utf8', timeout: 5000,
       });
       const [alert, message] = output.split('\n');
       assert.equal(alert, 'alert [Retry, Cancel]');
@@ -67,7 +67,11 @@ test('the launcher handles failures, reveals the log, and offers About, Retry, O
       assert.ok(log.endsWith(message + '\n'), log);
       return message;
     };
+    return { resources, server, launchFailure };
+  }
 
+  await t.test('the launcher distinguishes unavailable server scripts from other status 1 exits', t => {
+    const { resources, server, launchFailure } = startupFixture(t);
     assert.match(launchFailure(), /status 1\..+desktop-server\.cjs.+Reinstall OpenGo/);
     copyFileSync(new URL('../src/desktop-server.cjs', import.meta.url), join(resources, 'desktop-server.cjs'));
     assert.match(launchFailure(), /server\.js.+Reinstall OpenGo/);
@@ -77,6 +81,16 @@ test('the launcher handles failures, reveals the log, and offers About, Retry, O
     rmSync(modulePath, { recursive: true });
     writeFileSync(modulePath, 'process.exit(1);');
     assert.equal(launchFailure(), 'The local server exited with status 1.');
+  });
+
+  await t.test('the launcher explains a denied listener in the Retry alert and log', t => {
+    const { resources, server, launchFailure } = startupFixture(t);
+    copyFileSync(new URL('../src/desktop-server.cjs', import.meta.url), join(resources, 'desktop-server.cjs'));
+    copyFileSync(new URL('./fixtures/port-server.cjs', import.meta.url), join(server, 'server.js'));
+    const message = launchFailure('--listen-denied', {
+      OPENGO_DESKTOP_PORT: '17471', FREE_PORT: '17472', BIND_ERROR: 'EPERM', ERROR_SYSCALL: 'listen',
+    });
+    assert.match(message, /permission to listen on 127\.0\.0\.1.*Retry/);
   });
 
   await t.test('Retry identifies a file blocking the data folder and succeeds after the user moves it', t => {
@@ -206,6 +220,15 @@ test('a collision on port 65535 never attempts an invalid port', t => {
   assert.equal(child.status, constants.errno.EADDRINUSE, child.stderr);
   assert.match(child.stderr, /65535/);
   assert.equal(child.stdout, 'bind 127.0.0.1 65535\n');
+});
+
+test('listen permission errors signal the launcher without retrying or losing the original error', t => {
+  for (const code of ['EPERM', 'EACCES']) {
+    const child = launch(t, { FREE_PORT: '17481', BIND_ERROR: code, ERROR_SYSCALL: 'listen' });
+    assert.equal(child.status, constants.errno.EACCES, child.stderr);
+    assert.match(child.stderr, new RegExp(code));
+    assert.equal(child.stdout, 'bind 127.0.0.1 17471\n');
+  }
 });
 
 test('other bind errors fail immediately without reporting a port conflict', t => {

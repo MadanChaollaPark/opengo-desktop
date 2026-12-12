@@ -61,7 +61,7 @@ struct Bundle {
 }
 
 extension Launcher {
-    func checkServerScriptFailure() {
+    func checkStartupFailure(expectedStatus: Int32) {
         let files = FileManager.default
         let root = URL(fileURLWithPath: files.currentDirectoryPath, isDirectory: true)
         precondition(files.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].path
@@ -70,7 +70,7 @@ extension Launcher {
         startServer()
         guard let child = server else { preconditionFailure(NSAlert.lastMessage) }
         child.waitUntilExit()
-        precondition(child.terminationStatus == 1)
+        precondition(child.terminationReason == .exit && child.terminationStatus == expectedStatus)
         if server === child { serverExited(child) }
         print(NSAlert.lastMessage.prefix { $0 != "\n" })
     }
@@ -363,7 +363,12 @@ extension Launcher {
 }
 
 if CommandLine.arguments.contains("--server-script-failure") {
-    Launcher().checkServerScriptFailure()
+    Launcher().checkStartupFailure(expectedStatus: 1)
+    exit(0)
+}
+
+if CommandLine.arguments.contains("--listen-denied") {
+    Launcher().checkStartupFailure(expectedStatus: EACCES)
     exit(0)
 }
 

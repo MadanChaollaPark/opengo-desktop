@@ -254,6 +254,9 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             message = "The local server did not respond within \(Self.startupTimeout) seconds."
         } else if process.terminationReason == .uncaughtSignal {
             message = "The local server was stopped by signal \(process.terminationStatus)."
+        } else if address == nil && process.terminationStatus == EACCES {
+            message = "macOS denied OpenGo permission to listen on 127.0.0.1. " +
+                "Check whether security software or a device policy blocks local servers, then choose Retry."
         } else if address == nil && process.terminationStatus == EADDRINUSE {
             let advice = availableLog == nil ? "Quit any other copy of OpenGo" :
                 "Quit any other copy of OpenGo or free a port listed in the log"
