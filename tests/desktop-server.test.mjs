@@ -49,6 +49,16 @@ test('the launcher handles failures, reveals the log, and offers About, Retry, O
     source, '-o', executable,
   ], { env, stdio: 'pipe' });
 
+  await t.test('Retry starts a restored helper after Process.run fails', t => {
+    const cwd = testDirectory(t);
+    const output = execFileSync(executable, ['--retry-launch'], {
+      cwd, env: { ...env, TMPDIR: cwd, HOME: cwd, CFFIXED_USER_HOME: cwd }, encoding: 'utf8', timeout: 5000,
+    });
+    assert.equal(output, 'alert [Retry, Cancel]\nretried\n');
+    const log = join(cwd, 'Library/Application Support/OpenGo Desktop/server.log');
+    assert.match(readFileSync(log, 'utf8'), /^The local server could not start\. .+\n\n--- Restarting local server ---\n$/);
+  });
+
   await t.test('launch survives blocked logs and preserves failures when logging resumes', t => {
     const cwd = testDirectory(t);
     const output = execFileSync(executable, ['--blocked-log'], {
@@ -65,7 +75,7 @@ test('the launcher handles failures, reveals the log, and offers About, Retry, O
   const output = execFileSync(executable, { cwd: dir, env, encoding: 'utf8', timeout: 5000 });
   const [aboutAction, launchAlert, launchError, ...events] = output.trim().split('\n');
   assert.equal(aboutAction, 'orderFrontStandardAboutPanel:');
-  assert.equal(launchAlert, 'alert []');
+  assert.equal(launchAlert, 'alert [Retry, Cancel]');
   assert.match(launchError, /^The local server could not start\. .+/);
   assert.equal(readFileSync(join(dir, 'Library/Application Support/OpenGo Desktop/server.log'), 'utf8'),
     launchError + '\n');

@@ -133,6 +133,21 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     private func startServer() {
+        // Process.run() can throw on every attempt. Retry without recursing.
+        while !quitting && server == nil {
+            do {
+                try launchServer()
+                return
+            } catch {
+                let message = "The local server could not start. \(error.localizedDescription)"
+                try? logFile?.write(contentsOf: Data((message + "\n").utf8))
+                clearServer()
+                guard showError(message, actionTitle: "Retry") else { return }
+            }
+        }
+    }
+
+    private func launchServer() throws {
         guard let resources = Bundle.main.resourceURL else {
             showError("The app bundle is missing its resources.")
             return
@@ -140,53 +155,46 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let fileManager = FileManager.default
         let support = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("OpenGo Desktop", isDirectory: true)
-        do {
-            try fileManager.createDirectory(at: support, withIntermediateDirectories: true)
-            openServerLog(in: support)
+        try fileManager.createDirectory(at: support, withIntermediateDirectories: true)
+        openServerLog(in: support)
 
-            let helpers = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers", isDirectory: true)
-            let process = Process()
-            process.executableURL = helpers.appendingPathComponent("node")
-            process.arguments = [resources.appendingPathComponent("desktop-server.cjs").path]
-            process.currentDirectoryURL = support
-            var environment = ProcessInfo.processInfo.environment.filter {
-                !$0.key.hasPrefix("DYLD_") && !$0.key.hasPrefix("NODE_")
-            }
-            environment["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin"
-            environment["OPENGO_STATE_DIR"] = support.path
-            environment["OPENGO_KATAGO_EXECUTABLE"] = helpers.appendingPathComponent("katago").path
-            process.environment = environment
+        let helpers = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers", isDirectory: true)
+        let process = Process()
+        process.executableURL = helpers.appendingPathComponent("node")
+        process.arguments = [resources.appendingPathComponent("desktop-server.cjs").path]
+        process.currentDirectoryURL = support
+        var environment = ProcessInfo.processInfo.environment.filter {
+            !$0.key.hasPrefix("DYLD_") && !$0.key.hasPrefix("NODE_")
+        }
+        environment["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin"
+        environment["OPENGO_STATE_DIR"] = support.path
+        environment["OPENGO_KATAGO_EXECUTABLE"] = helpers.appendingPathComponent("katago").path
+        process.environment = environment
 
-            let ready = Pipe()
-            let lifetime = Pipe()
-            process.standardOutput = ready
-            process.standardError = logFile ?? FileHandle.nullDevice
-            process.standardInput = lifetime
-            readyPipe = ready
-            lifetimePipe = lifetime
-            server = process
+        let ready = Pipe()
+        let lifetime = Pipe()
+        process.standardOutput = ready
+        process.standardError = logFile ?? FileHandle.nullDevice
+        process.standardInput = lifetime
+        readyPipe = ready
+        lifetimePipe = lifetime
+        server = process
 
-            ready.fileHandleForReading.readabilityHandler = { [weak self, weak process] handle in
-                let data = handle.availableData
-                if data.isEmpty {
-                    handle.readabilityHandler = nil
-                } else if let process {
-                    DispatchQueue.main.async { self?.receive(data, from: process) }
-                }
+        ready.fileHandleForReading.readabilityHandler = { [weak self, weak process] handle in
+            let data = handle.availableData
+            if data.isEmpty {
+                handle.readabilityHandler = nil
+            } else if let process {
+                DispatchQueue.main.async { self?.receive(data, from: process) }
             }
-            process.terminationHandler = { [weak self] child in
-                DispatchQueue.main.async { self?.serverExited(child) }
-            }
-            try process.run()
-            // Readiness precedes KataGo setup, so model downloads have no deadline here.
-            DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(Self.startupTimeout)) { [weak self, weak process] in
-                if let process { self?.startupDeadlineReached(process) }
-            }
-        } catch {
-            let message = "The local server could not start. \(error.localizedDescription)"
-            try? logFile?.write(contentsOf: Data((message + "\n").utf8))
-            clearServer()
-            showError(message)
+        }
+        process.terminationHandler = { [weak self] child in
+            DispatchQueue.main.async { self?.serverExited(child) }
+        }
+        try process.run()
+        // Readiness precedes KataGo setup, so model downloads have no deadline here.
+        DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(Self.startupTimeout)) { [weak self, weak process] in
+            if let process { self?.startupDeadlineReached(process) }
         }
     }
 

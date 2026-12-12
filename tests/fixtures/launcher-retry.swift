@@ -34,6 +34,7 @@ var NSApp = TestApplication()
 final class NSAlert {
     static var response = NSApplication.ModalResponse.alertSecondButtonReturn
     static var lastMessage = ""
+    static var onPresentation: (() -> NSApplication.ModalResponse)?
     var messageText = ""
     var informativeText = ""
     var alertStyle = AppKit.NSAlert.Style.warning
@@ -42,7 +43,8 @@ final class NSAlert {
     func runModal() -> NSApplication.ModalResponse {
         Self.lastMessage = informativeText
         print("alert [\(buttons.joined(separator: ", "))]")
-        return buttons.isEmpty ? .alertFirstButtonReturn : Self.response
+        let response = Self.onPresentation?() ?? Self.response
+        return buttons.isEmpty ? .alertFirstButtonReturn : response
     }
 }
 
@@ -59,6 +61,30 @@ struct Bundle {
 }
 
 extension Launcher {
+    func checkLaunchRecovery() throws {
+        let files = FileManager.default
+        let root = URL(fileURLWithPath: files.currentDirectoryPath, isDirectory: true)
+        precondition(files.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].path
+            == root.appendingPathComponent("Library/Application Support").path)
+        Bundle.testRoot = root
+        let helper = root.appendingPathComponent("Contents/Helpers/node")
+        try files.createDirectory(at: helper.deletingLastPathComponent(), withIntermediateDirectories: true)
+
+        // Repair the missing executable while the first launch error is on screen.
+        NSAlert.onPresentation = {
+            NSAlert.onPresentation = nil
+            precondition(self.server == nil && self.logFile == nil)
+            try! files.createSymbolicLink(at: helper, withDestinationURL: URL(fileURLWithPath: "/usr/bin/true"))
+            return .alertFirstButtonReturn
+        }
+        startServer()
+        guard let child = server else { return }
+        clearServer()
+        child.waitUntilExit()
+        precondition(child.terminationStatus == 0)
+        print("retried")
+    }
+
     func checkBlockedLog() throws {
         let files = FileManager.default
         let root = URL(fileURLWithPath: files.currentDirectoryPath, isDirectory: true)
@@ -285,6 +311,11 @@ extension Launcher {
         NSAlert.response = .alertFirstButtonReturn
         serverExited(current)
     }
+}
+
+if CommandLine.arguments.contains("--retry-launch") {
+    try Launcher().checkLaunchRecovery()
+    exit(0)
 }
 
 if CommandLine.arguments.contains("--blocked-log") {
