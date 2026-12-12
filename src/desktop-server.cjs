@@ -45,6 +45,11 @@ app.server.on('error', error => {
     }
     const range = port === preferredPort ? String(port) : preferredPort + '-' + port;
     console.error('OpenGo could not start its local server. Address in use: 127.0.0.1:' + range);
+    // Send the attempted ports to the launcher even when stderr has no log.
+    // Flush before exit, but keep the exit status if the launcher has gone away.
+    try {
+      require('node:fs').writeSync(1, `OPENGO_PORTS_BUSY ${preferredPort} ${port}\n`);
+    } catch {}
     process.exit(constants.errno.EADDRINUSE);
   }
   console.error('OpenGo could not start its local server:', error.message);

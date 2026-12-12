@@ -142,6 +142,46 @@ test('the launcher handles failures, reveals the log, and offers About, Retry, O
     assert.match(launchFailure('--ports-busy'), /All local ports OpenGo tried are in use/);
   });
 
+  function portFixture(t) {
+    const fixture = startupFixture(t);
+    copyFileSync(new URL('../src/desktop-server.cjs', import.meta.url), join(fixture.resources, 'desktop-server.cjs'));
+    copyFileSync(new URL('./fixtures/port-server.cjs', import.meta.url), join(fixture.server, 'server.js'));
+    return fixture;
+  }
+
+  await t.test('Retry names the busy ports reported by the desktop bootstrap', t => {
+    const { launchFailure } = portFixture(t);
+    const message = launchFailure('--ports-busy', { OPENGO_DESKTOP_PORT: '17471', FREE_PORT: '17481' });
+    assert.match(message, /ports 17471-17480 .*in use.*Retry/);
+  });
+
+  await t.test('Retry shows the exact busy ports near 65535 even without a writable log', t => {
+    const { cwd } = portFixture(t);
+    const support = join(cwd, 'Library/Application Support/OpenGo Desktop');
+    for (const name of ['server.log', 'server-fallback.log']) mkdirSync(join(support, name), { recursive: true });
+    for (const [port, expected] of [['65533', 'ports 65533-65535'], ['65535', 'port 65535']]) {
+      const output = execFileSync(executable, ['--ports-busy'], {
+        cwd, encoding: 'utf8', timeout: 5000,
+        env: { ...env, TMPDIR: cwd, HOME: cwd, CFFIXED_USER_HOME: cwd, FREE_PORT: '65536', OPENGO_DESKTOP_PORT: port },
+      });
+      assert.ok(output.startsWith('alert [Retry, Cancel]\n'), output);
+      assert.ok(output.includes(expected + ' on 127.0.0.1'), output);
+      assert.doesNotMatch(output, /log|65536|65535-65535/);
+    }
+  });
+
+  await t.test('malformed port ranges stay in the log and leave Retry advice generic', t => {
+    const { cwd, resources, launchFailure } = startupFixture(t);
+    const lines = ['OPENGO_PORTS_BUSY 0 9', 'OPENGO_PORTS_BUSY 80 79', 'OPENGO_PORTS_BUSY 65535 65536'];
+    writeFileSync(join(resources, 'desktop-server.cjs'), `
+      require('node:fs').writeSync(1, ${JSON.stringify(lines.join('\n') + '\n')});
+      process.exit(require('node:os').constants.errno.EADDRINUSE);
+    `);
+    assert.match(launchFailure('--ports-busy'), /All local ports OpenGo tried are in use/);
+    const log = readFileSync(join(cwd, 'Library/Application Support/OpenGo Desktop/server.log'), 'utf8');
+    assert.ok(log.includes(lines.join('\n')), log);
+  });
+
   await t.test('closing stdout after readiness leaves the server running until it exits', t => {
     const { cwd, resources } = startupFixture(t);
     writeFileSync(join(resources, 'desktop-server.cjs'), `
@@ -204,9 +244,7 @@ test('the launcher handles failures, reveals the log, and offers About, Retry, O
   });
 
   await t.test('the launcher explains a denied listener in the Retry alert and log', t => {
-    const { resources, server, launchFailure } = startupFixture(t);
-    copyFileSync(new URL('../src/desktop-server.cjs', import.meta.url), join(resources, 'desktop-server.cjs'));
-    copyFileSync(new URL('./fixtures/port-server.cjs', import.meta.url), join(server, 'server.js'));
+    const { launchFailure } = portFixture(t);
     const message = launchFailure('--listen-denied', {
       OPENGO_DESKTOP_PORT: '17471', FREE_PORT: '17472', BIND_ERROR: 'EPERM', ERROR_SYSCALL: 'listen',
     });
@@ -426,7 +464,7 @@ test('a collision on port 65535 never attempts an invalid port', t => {
   const child = launch(t, { OPENGO_DESKTOP_PORT: '65535', FREE_PORT: '65536' });
   assert.equal(child.status, constants.errno.EADDRINUSE, child.stderr);
   assert.match(child.stderr, /65535/);
-  assert.equal(child.stdout, 'bind 127.0.0.1 65535\n');
+  assert.equal(child.stdout, 'bind 127.0.0.1 65535\nOPENGO_PORTS_BUSY 65535 65535\n');
 });
 
 test('listen permission errors signal the launcher without retrying or losing the original error', t => {

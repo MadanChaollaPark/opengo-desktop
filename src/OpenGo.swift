@@ -12,6 +12,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var logFile: FileHandle?
     private var startupOutput = Data()
     private var address: URL?
+    private var busyPorts: ClosedRange<UInt16>?
     private var startupFailure: StartupFailure?
     private var quitting = false
 
@@ -301,10 +302,21 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 line == "\(prefix)http://127.0.0.1:\(port)/" {
                 address = url
                 showOpenGo()
+            } else if address == nil, let ports = reportedBusyPorts(line) {
+                // The child may already have exited by the time its last line arrives.
+                busyPorts = ports
             } else {
                 try? logFile?.write(contentsOf: Data((line + "\n").utf8))
             }
         }
+    }
+
+    private func reportedBusyPorts(_ line: String) -> ClosedRange<UInt16>? {
+        guard line.hasPrefix("OPENGO_PORTS_BUSY ") else { return nil }
+        let fields = line.split(separator: " ")
+        guard fields.count == 3, let first = UInt16(fields[1]), let last = UInt16(fields[2]),
+            first > 0, first <= last, line == "OPENGO_PORTS_BUSY \(first) \(last)" else { return nil }
+        return first...last
     }
 
     private func serverScriptProblem(exitStatus: Int32) -> String? {
@@ -350,9 +362,17 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             message = "macOS denied OpenGo permission to listen on 127.0.0.1. " +
                 "Check whether security software or a device policy blocks local servers, then choose Retry."
         } else if address == nil && process.terminationStatus == EADDRINUSE {
-            let advice = availableLog == nil ? "Quit any other copy of OpenGo" :
-                "Quit any other copy of OpenGo or free a port listed in the log"
-            message = "All local ports OpenGo tried are in use. \(advice) before retrying."
+            if let busyPorts {
+                let first = busyPorts.lowerBound, last = busyPorts.upperBound
+                message = first == last ? "Local port \(first) on 127.0.0.1 is in use. " :
+                    "Local ports \(first)-\(last) on 127.0.0.1 are in use. "
+                let action = first == last ? "free this port" : "free one of these ports"
+                message += "Quit any other copy of OpenGo or \(action), then choose Retry."
+            } else {
+                let advice = availableLog == nil ? "Quit any other copy of OpenGo" :
+                    "Quit any other copy of OpenGo or free a port listed in the log"
+                message = "All local ports OpenGo tried are in use. \(advice) before retrying."
+            }
         } else {
             message = "The local server exited with status \(process.terminationStatus)."
             if address == nil, let problem = serverScriptProblem(exitStatus: process.terminationStatus) {
@@ -382,6 +402,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         logFile = nil
         server = nil
         address = nil
+        busyPorts = nil
         startupFailure = nil
         startupOutput = Data()
     }
