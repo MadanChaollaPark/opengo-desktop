@@ -35,7 +35,7 @@ test('the launcher type-checks against macOS process and errno APIs', { skip: pr
   ], { env: { ...process.env, TMPDIR: dir, HOME: dir }, stdio: 'pipe' });
 });
 
-test('the launcher handles failures, reveals the log, and offers About, Retry, Open and Copy Address', { skip: process.platform !== 'darwin' }, t => {
+test('the launcher handles failures, reveals the log, and offers About, Retry, Open and Copy Address', { skip: process.platform !== 'darwin' }, async t => {
   const dir = testDirectory(t);
   const env = { ...process.env, TMPDIR: dir, HOME: dir, CFFIXED_USER_HOME: dir };
   // Compile the fixture in the same file for private access, removing only the app entry point.
@@ -48,6 +48,20 @@ test('the launcher handles failures, reveals the log, and offers About, Retry, O
     'swiftc', '-target', 'arm64-apple-macos14.0', '-module-cache-path', join(dir, 'cache'),
     source, '-o', executable,
   ], { env, stdio: 'pipe' });
+
+  await t.test('launch survives blocked logs and preserves failures when logging resumes', t => {
+    const cwd = testDirectory(t);
+    const output = execFileSync(executable, ['--blocked-log'], {
+      cwd, env: { ...env, TMPDIR: cwd, HOME: cwd, CFFIXED_USER_HOME: cwd }, encoding: 'utf8', timeout: 5000,
+    });
+    assert.equal(output, 'alert [Retry, Cancel]\n'.repeat(6));
+    const attempt = 'started\n\nThe local server exited with status 7.\n';
+    for (const [name, count] of [['server.log', 3], ['server-fallback.log', 2]]) {
+      const log = join(cwd, 'Library/Application Support/OpenGo Desktop', name);
+      assert.equal(readFileSync(log, 'utf8'), Array(count).fill(attempt).join('\n--- Restarting local server ---\n'));
+    }
+  });
+
   const output = execFileSync(executable, { cwd: dir, env, encoding: 'utf8', timeout: 5000 });
   const [aboutAction, launchAlert, launchError, ...events] = output.trim().split('\n');
   assert.equal(aboutAction, 'orderFrontStandardAboutPanel:');

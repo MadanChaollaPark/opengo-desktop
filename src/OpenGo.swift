@@ -12,6 +12,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var startupTimedOut = false
     private var quitting = false
     private var logURL: URL?
+    // Most recently used first, even across attempts that couldn't open either log.
+    private var sessionLogs: [URL] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = makeMenu()
@@ -96,9 +98,29 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         return bar
     }
 
+    private func openServerLog(in support: URL) {
+        let primary = support.appendingPathComponent("server.log")
+        let fallback = support.appendingPathComponent("server-fallback.log")
+        // Keep retries together even if the preferred path becomes available again.
+        let candidates = sessionLogs.first == fallback ? [fallback, primary] : [primary, fallback]
+        for log in candidates {
+            if let attributes = try? FileManager.default.attributesOfItem(atPath: log.path),
+                attributes[.type] as? FileAttributeType != .typeRegular { continue }
+            do {
+                try openLog(at: log)
+                return
+            } catch {
+                continue
+            }
+        }
+        // Missing diagnostics shouldn't prevent a working server from starting.
+        logURL = nil
+        logFile = nil
+    }
+
     private func openLog(at log: URL) throws {
-        // Start fresh once per app launch. Retry and manual reopen share the session log.
-        let restarting = logURL == log && FileManager.default.fileExists(atPath: log.path)
+        // Only truncate a previous session's log, never a file used earlier this session.
+        let restarting = sessionLogs.contains(log) && FileManager.default.fileExists(atPath: log.path)
         if !restarting { try Data().write(to: log) }
         let file = try FileHandle(forWritingTo: log)
         if restarting {
@@ -107,6 +129,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         logFile = file
         logURL = log
+        sessionLogs = [log] + sessionLogs.filter { $0 != log }
     }
 
     private func startServer() {
@@ -119,7 +142,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             .appendingPathComponent("OpenGo Desktop", isDirectory: true)
         do {
             try fileManager.createDirectory(at: support, withIntermediateDirectories: true)
-            try openLog(at: support.appendingPathComponent("server.log"))
+            openServerLog(in: support)
 
             let helpers = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers", isDirectory: true)
             let process = Process()
@@ -137,7 +160,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             let ready = Pipe()
             let lifetime = Pipe()
             process.standardOutput = ready
-            process.standardError = logFile
+            process.standardError = logFile ?? FileHandle.nullDevice
             process.standardInput = lifetime
             readyPipe = ready
             lifetimePipe = lifetime
@@ -205,7 +228,9 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         } else if process.terminationReason == .uncaughtSignal {
             message = "The local server was stopped by signal \(process.terminationStatus)."
         } else if address == nil && process.terminationStatus == EADDRINUSE {
-            message = "All local ports OpenGo tried are in use. Quit any other copy of OpenGo or free a port listed in the log before retrying."
+            let advice = availableLog == nil ? "Quit any other copy of OpenGo" :
+                "Quit any other copy of OpenGo or free a port listed in the log"
+            message = "All local ports OpenGo tried are in use. \(advice) before retrying."
         } else {
             message = "The local server exited with status \(process.terminationStatus)."
         }
@@ -235,7 +260,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private func showError(_ message: String, actionTitle: String? = nil) -> Bool {
         let alert = NSAlert()
         alert.messageText = "OpenGo"
-        if let logURL {
+        if let logURL = availableLog {
             alert.informativeText = message + "\n\nLog: " + logURL.path
         } else {
             alert.informativeText = message

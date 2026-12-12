@@ -59,6 +59,61 @@ struct Bundle {
 }
 
 extension Launcher {
+    func checkBlockedLog() throws {
+        let files = FileManager.default
+        let root = URL(fileURLWithPath: files.currentDirectoryPath, isDirectory: true)
+        precondition(files.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].path
+            == root.appendingPathComponent("Library/Application Support").path)
+        let support = root.appendingPathComponent("Library/Application Support/OpenGo Desktop")
+        let primary = support.appendingPathComponent("server.log")
+        let fallback = support.appendingPathComponent("server-fallback.log")
+
+        // Exercise Process.run and stderr redirection without starting Node or opening a port.
+        let helper = root.appendingPathComponent("Contents/Helpers/node")
+        try files.createDirectory(at: helper.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("#!/bin/sh\necho started >&2\nexit 7\n".utf8).write(to: helper)
+        try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: helper.path)
+        Bundle.testRoot = root
+
+        func launch(expecting log: URL?) {
+            startServer()
+            guard let child = server else { preconditionFailure(NSAlert.lastMessage) }
+            child.waitUntilExit()
+            precondition(child.terminationStatus == 7)
+            // waitUntilExit may have already run the queued termination handler.
+            if server === child { serverExited(child) }
+            NSWorkspace.selections = []
+            showServerLog()
+            if let log {
+                precondition(NSWorkspace.selections == [[log]])
+                precondition(NSAlert.lastMessage.hasSuffix("Log: " + log.path))
+            } else {
+                precondition(NSWorkspace.selections.isEmpty && !NSAlert.lastMessage.contains("Log:"))
+            }
+        }
+
+        // Block a path even when the test runner can write read-only files.
+        func launchBlocking(_ path: URL, expecting log: URL?) throws {
+            let saved = support.appendingPathComponent("saved.log")
+            try files.moveItem(at: path, to: saved)
+            try files.createDirectory(at: path, withIntermediateDirectories: false)
+            launch(expecting: log)
+            try files.removeItem(at: path)
+            try files.moveItem(at: saved, to: path)
+        }
+
+        launch(expecting: primary)
+        // Neither path is usable. Don't write through a link or advertise a stale log.
+        try files.createSymbolicLink(at: fallback, withDestinationURL: helper)
+        try launchBlocking(primary, expecting: nil)
+        try files.removeItem(at: fallback)
+        launch(expecting: primary) // Append after a launch without logging.
+
+        try launchBlocking(primary, expecting: fallback)
+        launch(expecting: fallback) // Keep using the fallback while it's writable.
+        try launchBlocking(fallback, expecting: primary) // Append after switching logs.
+    }
+
     func checkLaunchFailure() {
         let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -166,6 +221,7 @@ extension Launcher {
         receive(stale, from: previous)
         serverExited(previous)
         precondition(NSAlert.lastMessage.contains("All local ports"))
+        precondition(!NSAlert.lastMessage.contains("listed in the log"))
         receive(stale, from: previous)
 
         // Drive the deadline directly so a silent launch doesn't cost the test 30 seconds.
@@ -229,6 +285,11 @@ extension Launcher {
         NSAlert.response = .alertFirstButtonReturn
         serverExited(current)
     }
+}
+
+if CommandLine.arguments.contains("--blocked-log") {
+    try Launcher().checkBlockedLog()
+    exit(0)
 }
 
 let launcher = Launcher()

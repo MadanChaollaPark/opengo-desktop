@@ -12,9 +12,9 @@ Requirements are an Apple Silicon Mac with macOS 14 or later, a browser, and an 
 
 To use a different browser, choose **OpenGo → Copy Address** and paste the address into that browser. The command becomes available when the local server is ready and includes the port OpenGo actually started on. If macOS can’t open your browser, you can also choose **Copy Address** in the alert.
 
-If the local server times out or quits unexpectedly, choose **Retry** in the alert to start it again. Choose **Cancel** to leave OpenGo idle and try later with **OpenGo → Open OpenGo**. Both options keep earlier failures in `server.log` until you quit and relaunch the app.
+If the local server times out or quits unexpectedly, choose **Retry** in the alert to start it again. Choose **Cancel** to leave OpenGo idle and try later with **OpenGo → Open OpenGo**. Both options preserve earlier log entries until you quit and relaunch the app.
 
-Choose **OpenGo → Show Server Log in Finder** to locate `server.log`, even after you dismiss a startup error. The command is available while the current session’s log file exists.
+Choose **OpenGo → Show Server Log in Finder** to locate the current log, even after you dismiss a startup error. If OpenGo can’t write `server.log`, it tries `server-fallback.log` in the same folder. If neither file is writable, OpenGo starts the server without logging and disables the log command for that attempt.
 
 To check the running app’s version and build number, switch to OpenGo with **Command-Tab** and choose **OpenGo → About OpenGo**.
 
