@@ -12,7 +12,7 @@ Requirements are an Apple Silicon Mac with macOS 14 or later, a browser, and an 
 
 If macOS can’t open your browser, choose **Copy Address** in the alert and paste the address into a browser. This uses the port OpenGo actually started on.
 
-If the local server times out or quits unexpectedly, choose **Retry** in the alert to start it again. Choose **Cancel** to leave OpenGo idle and try later with **OpenGo → Open OpenGo**.
+If the local server times out or quits unexpectedly, choose **Retry** in the alert to start it again. Choose **Cancel** to leave OpenGo idle and try later with **OpenGo → Open OpenGo**. Both options keep earlier failures in `server.log` until you quit and relaunch the app.
 
 To check the running app’s version and build number, switch to OpenGo with **Command-Tab** and choose **OpenGo → About OpenGo**.
 

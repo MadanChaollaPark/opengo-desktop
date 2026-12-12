@@ -61,6 +61,19 @@ final class Launcher: NSObject, NSApplicationDelegate {
         return bar
     }
 
+    private func openLog(at log: URL) throws {
+        // Start fresh once per app launch. Retry and manual reopen share the session log.
+        let restarting = logURL == log && FileManager.default.fileExists(atPath: log.path)
+        if !restarting { try Data().write(to: log) }
+        let file = try FileHandle(forWritingTo: log)
+        if restarting {
+            try file.seekToEnd()
+            try file.write(contentsOf: Data("\n--- Restarting local server ---\n".utf8))
+        }
+        logFile = file
+        logURL = log
+    }
+
     private func startServer() {
         guard let resources = Bundle.main.resourceURL else {
             showError("The app bundle is missing its resources.")
@@ -69,12 +82,9 @@ final class Launcher: NSObject, NSApplicationDelegate {
         let fileManager = FileManager.default
         let support = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("OpenGo Desktop", isDirectory: true)
-        let log = support.appendingPathComponent("server.log")
-        logURL = log
         do {
             try fileManager.createDirectory(at: support, withIntermediateDirectories: true)
-            try Data().write(to: log)
-            logFile = try FileHandle(forWritingTo: log)
+            try openLog(at: support.appendingPathComponent("server.log"))
 
             let helpers = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers", isDirectory: true)
             let process = Process()

@@ -76,6 +76,8 @@ test('the launcher reports server exits, offers About and Retry, and opens or co
   assert.equal(readFileSync(join(dir, 'exit.log'), 'utf8').trim(), 'child detail\n' + exit);
   assert.equal(readFileSync(join(dir, 'signal.log'), 'utf8').trim(), signal);
   assert.equal(readFileSync(join(dir, 'quit.log'), 'utf8'), '');
+  assert.equal(readFileSync(join(dir, 'server.log'), 'utf8'),
+    ['first failure', 'second failure', 'server ready'].join('\n--- Restarting local server ---\n'));
 });
 
 test('the last fallback port announces readiness and starts setup once', t => {

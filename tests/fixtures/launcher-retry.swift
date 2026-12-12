@@ -53,6 +53,16 @@ struct Bundle {
 }
 
 extension Launcher {
+    func checkRetryLog() throws {
+        let log = URL(fileURLWithPath: "server.log")
+        try Data("previous session".utf8).write(to: log)
+        for detail in ["first failure", "second failure", "server ready"] {
+            try openLog(at: log)
+            try logFile?.write(contentsOf: Data(detail.utf8))
+            clearServer()
+        }
+    }
+
     func checkExitDiagnostics() throws {
         // A normal exit and a signal can have the same terminationStatus.
         for (name, command) in [
@@ -168,6 +178,7 @@ extension Launcher {
 
 let launcher = Launcher()
 print(launcher.aboutAction())
+try Launcher().checkRetryLog()
 let diagnostics = Launcher()
 try diagnostics.checkExitDiagnostics()
 try launcher.checkRetry()
