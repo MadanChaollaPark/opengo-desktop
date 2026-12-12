@@ -2,12 +2,14 @@ import AppKit
 import Darwin
 
 final class Launcher: NSObject, NSApplicationDelegate {
+    private static let startupTimeout = 30
     private var server: Process?
     private var lifetimePipe: Pipe?
     private var readyPipe: Pipe?
     private var logFile: FileHandle?
     private var startupOutput = ""
     private var address: URL?
+    private var startupTimedOut = false
     private var quitting = false
     private var logURL: URL?
 
@@ -94,15 +96,25 @@ final class Launcher: NSObject, NSApplicationDelegate {
                 DispatchQueue.main.async { self?.serverExited(child) }
             }
             try process.run()
+            // Readiness precedes KataGo setup, so model downloads have no deadline here.
+            DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(Self.startupTimeout)) { [weak self, weak process] in
+                if let process { self?.startupDeadlineReached(process) }
+            }
         } catch {
             clearServer()
             showError("The local server could not start. \(error.localizedDescription)")
         }
     }
 
+    private func startupDeadlineReached(_ process: Process) {
+        guard server === process, address == nil, !quitting, process.isRunning else { return }
+        startupTimedOut = true
+        stopServer(process)
+    }
+
     private func receive(_ data: Data, from process: Process) {
         // Reads queued before clearServer() can arrive after a retry.
-        guard !quitting, server === process else { return }
+        guard !quitting, !startupTimedOut, server === process else { return }
         startupOutput += String(decoding: data, as: UTF8.self)
         while let end = startupOutput.firstIndex(of: "\n") {
             let line = String(startupOutput[..<end])
@@ -121,11 +133,14 @@ final class Launcher: NSObject, NSApplicationDelegate {
 
     private func serverExited(_ process: Process) {
         guard server === process else { return }
+        let timedOut = startupTimedOut
         let portsBusy = address == nil && process.terminationReason == .exit &&
             process.terminationStatus == EADDRINUSE
         clearServer()
         if quitting {
             NSApp.reply(toApplicationShouldTerminate: true)
+        } else if timedOut {
+            showError("The local server did not respond within \(Self.startupTimeout) seconds. Choose Open OpenGo from the app menu to try again.")
         } else if portsBusy {
             showError("All local ports OpenGo tried are in use. Quit any other copy of OpenGo or free a port listed in the log, then choose Open OpenGo from the app menu to retry.")
         } else {
@@ -143,6 +158,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
         logFile = nil
         server = nil
         address = nil
+        startupTimedOut = false
         startupOutput = ""
     }
 
@@ -159,15 +175,19 @@ final class Launcher: NSObject, NSApplicationDelegate {
         alert.runModal()
     }
 
-    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let server, server.isRunning else { return .terminateNow }
-        quitting = true
+    private func stopServer(_ server: Process) {
         server.terminate()
         DispatchQueue.main.asyncAfter(deadline: .now() + 8) {
             if self.server === server && server.isRunning {
                 kill(server.processIdentifier, SIGKILL)
             }
         }
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let server, server.isRunning else { return .terminateNow }
+        quitting = true
+        if !startupTimedOut { stopServer(server) }
         return .terminateLater
     }
 }

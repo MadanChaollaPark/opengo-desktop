@@ -35,7 +35,7 @@ test('the launcher type-checks against macOS process and errno APIs', { skip: pr
   ], { env: { ...process.env, TMPDIR: dir, HOME: dir }, stdio: 'pipe' });
 });
 
-test('only the current live server can open the browser after a retry', { skip: process.platform !== 'darwin' }, t => {
+test('a silent server times out and only the live retry can open the browser', { skip: process.platform !== 'darwin' }, t => {
   const dir = testDirectory(t);
   const env = { ...process.env, TMPDIR: dir, HOME: dir };
   // Compile the fixture in the same file for private access, removing only the app entry point.

@@ -8,6 +8,18 @@ struct NSWorkspace {
 }
 
 extension Launcher {
+    private func startSilentServer() throws -> Process {
+        let child = Process()
+        let input = Pipe()
+        child.executableURL = URL(fileURLWithPath: "/bin/cat")
+        child.environment = [:]
+        child.standardInput = input
+        lifetimePipe = input
+        server = child
+        try child.run()
+        return child
+    }
+
     func checkRetry() throws {
         let previous = Process()
         previous.executableURL = URL(fileURLWithPath: "/usr/bin/true")
@@ -21,24 +33,30 @@ extension Launcher {
         clearServer()
         receive(stale, from: previous)
 
-        let current = Process()
-        let input = Pipe()
-        current.executableURL = URL(fileURLWithPath: "/bin/cat")
-        current.environment = [:]
-        current.standardInput = input
-        server = current
-        try current.run()
+        // Drive the deadline directly so a silent launch doesn't cost the test 30 seconds.
+        let silent = try startSilentServer()
+        startupDeadlineReached(silent)
+        precondition(startupTimedOut)
+        receive(stale, from: silent)
+        precondition(address == nil)
+        silent.waitUntilExit()
+        precondition(silent.terminationStatus == SIGTERM)
+        clearServer()
+
+        let current = try startSilentServer()
         defer {
-            try? input.fileHandleForWriting.close()
-            current.waitUntilExit()
             clearServer()
+            current.waitUntilExit()
         }
 
         // Old output must neither win readiness nor corrupt a split line.
+        startupDeadlineReached(silent)
         receive(stale, from: previous)
         receive(Data("OPENGO_RE".utf8), from: current)
         receive(Data("late fragment".utf8), from: previous)
         receive(Data("ADY http://127.0.0.1:17472/\n".utf8), from: current)
+        startupDeadlineReached(current)
+        precondition(!startupTimedOut && current.isRunning)
     }
 }
 
