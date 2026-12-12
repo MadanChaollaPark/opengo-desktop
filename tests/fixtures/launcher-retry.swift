@@ -276,6 +276,22 @@ extension Launcher {
         return child
     }
 
+    func checkReadyLines() throws {
+        let child = try startSilentServer()
+        defer {
+            clearServer()
+            child.waitUntilExit()
+        }
+        try openLog(at: URL(fileURLWithPath: "startup.log"))
+        // Pipe reads can split a UTF-8 character or a CRLF pair.
+        let detail = Data("Starting…".utf8)
+        receive(detail.dropLast(), from: child)
+        receive(detail.suffix(1) + Data("\r".utf8), from: child)
+        let ending = CommandLine.arguments.contains("--crlf") ? "\r\n" : "\n"
+        receive(Data("\nOPENGO_READY http://127.0.0.1:17472/\(ending)".utf8), from: child)
+        copyAddress()
+    }
+
     func checkReadyAddress() throws {
         let child = try startSilentServer()
         defer {
@@ -380,6 +396,11 @@ extension Launcher {
         NSAlert.response = .alertFirstButtonReturn
         serverExited(current)
     }
+}
+
+if CommandLine.arguments.contains("--ready-lines") {
+    try Launcher().checkReadyLines()
+    exit(0)
 }
 
 if CommandLine.arguments.contains("--ready-address") {

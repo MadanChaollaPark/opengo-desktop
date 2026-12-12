@@ -49,6 +49,14 @@ test('the launcher handles failures, reveals the log, and offers About, Retry, O
     source, '-o', executable,
   ], { env, stdio: 'pipe' });
 
+  await t.test('a split CRLF diagnostic does not hide an LF or CRLF readiness line', () => {
+    for (const args of [['--ready-lines'], ['--ready-lines', '--crlf']]) {
+      const output = execFileSync(executable, args, { cwd: dir, env, encoding: 'utf8', timeout: 5000 });
+      assert.equal(output, 'http://127.0.0.1:17472/\nclear clipboard\ncopy http://127.0.0.1:17472/\n');
+      assert.equal(readFileSync(join(dir, 'startup.log'), 'utf8'), 'Starting…\n');
+    }
+  });
+
   await t.test('only a valid local server root opens the browser and enables Copy Address', () => {
     const output = execFileSync(executable, ['--ready-address'], {
       cwd: dir, env, encoding: 'utf8', timeout: 5000,

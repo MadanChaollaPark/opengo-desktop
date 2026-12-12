@@ -7,7 +7,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var lifetimePipe: Pipe?
     private var readyPipe: Pipe?
     private var logFile: FileHandle?
-    private var startupOutput = ""
+    private var startupOutput = Data()
     private var address: URL?
     private var startupTimedOut = false
     private var quitting = false
@@ -215,9 +215,11 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private func receive(_ data: Data, from process: Process) {
         // Reads queued before clearServer() can arrive after a retry.
         guard !quitting, !startupTimedOut, server === process else { return }
-        startupOutput += String(decoding: data, as: UTF8.self)
-        while let end = startupOutput.firstIndex(of: "\n") {
-            let line = String(startupOutput[..<end])
+        // Frame bytes before decoding. Reads can split UTF-8, and Swift treats CRLF as one Character.
+        startupOutput.append(data)
+        while let end = startupOutput.firstIndex(of: 0x0A) {
+            let bytes = startupOutput[..<end]
+            let line = String(decoding: bytes.last == 0x0D ? bytes.dropLast() : bytes, as: UTF8.self)
             startupOutput.removeSubrange(...end)
             let prefix = "OPENGO_READY "
             // Only the bound server root can complete startup. Port zero is a listen request.
@@ -289,7 +291,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         server = nil
         address = nil
         startupTimedOut = false
-        startupOutput = ""
+        startupOutput = Data()
     }
 
     @discardableResult
