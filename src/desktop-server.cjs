@@ -26,12 +26,22 @@ function loadServer() {
   }
 }
 
-const createServer = loadServer()?.createServer;
-if (typeof createServer !== 'function') {
-  reportFailure('OPENGO_INVALID_SERVER_MODULE');
-  throw new TypeError('The bundled server.js must export a createServer function.');
+function requireMethods(target, name, methods) {
+  for (const method of methods) {
+    if (typeof target?.[method] === 'function') continue;
+    reportFailure('OPENGO_INVALID_SERVER_MODULE');
+    throw new TypeError(`Invalid bundled server.js: ${name}.${method} must be a function.`);
+  }
 }
+
+const serverModule = loadServer();
+requireMethods(serverModule, 'exports', ['createServer']);
+const { createServer } = serverModule;
 const app = createServer();
+// Once ready, the launcher opens the browser. Reject incomplete bundles before binding.
+requireMethods(app, 'app', ['startEngine', 'startSetup', 'close']);
+requireMethods(app.server, 'app.server', ['on', 'listen', 'address']);
+
 const defaultPort = 17471;
 const override = process.env.OPENGO_DESKTOP_PORT?.trim();
 let preferredPort = Number(override ?? defaultPort);

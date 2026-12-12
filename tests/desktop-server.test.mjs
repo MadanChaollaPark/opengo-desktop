@@ -326,6 +326,12 @@ test('the launcher handles failures, reveals the log, and offers About, Retry, O
     assert.equal(launchFailure(), 'The local server exited with status 1.');
   });
 
+  await t.test('Retry identifies an incomplete createServer result before opening the browser', t => {
+    const { launchFailure } = portFixture(t);
+    const message = launchFailure('--server-script-failure', { MISSING_APP_METHOD: 'startEngine' });
+    assert.match(message, /status 1\..+server\.js.+incomplete or incompatible.+Reinstall OpenGo/);
+  });
+
   await t.test('Retry explains a missing dependency while loading the bundled server', t => {
     const { cwd, resources, server, launchFailure } = startupFixture(t);
     copyFileSync(new URL('../src/desktop-server.cjs', import.meta.url), join(resources, 'desktop-server.cjs'));
@@ -697,6 +703,20 @@ test('an explicit zero still requests an OS-assigned port', t => {
   assert.equal(child.status, 0, child.stderr);
   assert.equal(child.stderr, '');
   assert.match(child.stdout, /^bind 127\.0\.0\.1 0\n/);
+});
+
+test('an incomplete server fails before binding or announcing readiness', t => {
+  for (const [key, methods] of [
+    ['MISSING_APP_METHOD', ['startEngine', 'startSetup', 'close']],
+    ['MISSING_SERVER_METHOD', ['on', 'listen', 'address']],
+  ]) {
+    for (const method of methods) {
+      const child = launch(t, { [key]: method, FREE_PORT: '17472' });
+      assert.equal(child.status, 1, child.stderr);
+      assert.equal(child.stdout, 'OPENGO_INVALID_SERVER_MODULE\n', method);
+      assert.match(child.stderr, new RegExp('TypeError: .*' + method));
+    }
+  }
 });
 
 test('the last fallback port announces readiness and starts setup once', t => {

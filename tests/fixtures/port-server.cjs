@@ -22,7 +22,7 @@ exports.createServer = () => {
       else process.nextTick(ready);
     }
   };
-  return {
+  const app = {
     server,
     startEngine() { trace('engine'); return false; },
     startSetup() { trace('setup'); },
@@ -34,4 +34,7 @@ exports.createServer = () => {
       }
     },
   };
+  if (process.env.MISSING_APP_METHOD) delete app[process.env.MISSING_APP_METHOD];
+  if (process.env.MISSING_SERVER_METHOD) server[process.env.MISSING_SERVER_METHOD] = undefined;
+  return app;
 };
