@@ -134,6 +134,23 @@ extension Launcher {
         print("retried")
     }
 
+    func checkLinkedLogs() throws {
+        let files = FileManager.default
+        let root = URL(fileURLWithPath: files.currentDirectoryPath, isDirectory: true)
+        let saved = root.appendingPathComponent("saved")
+        try Data("keep me".utf8).write(to: saved)
+        try files.linkItem(at: saved, to: root.appendingPathComponent("server.log"))
+        openServerLog(in: root)
+        try logFile?.write(contentsOf: Data("first failure".utf8))
+        clearServer()
+
+        // The fallback used on the first attempt now has another name too.
+        guard let firstLog = logURL else { preconditionFailure("Expected a fallback log") }
+        try files.linkItem(at: firstLog, to: root.appendingPathComponent("snapshot"))
+        openServerLog(in: root)
+        precondition(logFile == nil && logURL == nil)
+    }
+
     func checkBlockedLog() throws {
         let files = FileManager.default
         let root = URL(fileURLWithPath: files.currentDirectoryPath, isDirectory: true)
@@ -485,6 +502,11 @@ if CommandLine.arguments.contains("--blocked-data-folder") {
 
 if CommandLine.arguments.contains("--retry-launch") {
     try Launcher().checkLaunchRecovery()
+    exit(0)
+}
+
+if CommandLine.arguments.contains("--linked-logs") {
+    try Launcher().checkLinkedLogs()
     exit(0)
 }
 

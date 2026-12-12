@@ -153,6 +153,16 @@ test('the launcher handles failures, reveals the log, and offers About, Retry, O
       [missing + '\n', blocked + '\n', ''].join('\n--- Restarting local server ---\n'));
   });
 
+  await t.test('launch and retry never truncate or append to hard-linked files', t => {
+    const cwd = testDirectory(t);
+    execFileSync(executable, ['--linked-logs'], {
+      cwd, env: { ...env, TMPDIR: cwd, HOME: cwd, CFFIXED_USER_HOME: cwd }, timeout: 5000,
+    });
+    assert.equal(readFileSync(join(cwd, 'saved'), 'utf8'), 'keep me');
+    assert.equal(readFileSync(join(cwd, 'server-fallback.log'), 'utf8'), 'first failure');
+    assert.equal(readFileSync(join(cwd, 'snapshot'), 'utf8'), 'first failure');
+  });
+
   await t.test('launch survives blocked logs and preserves failures when logging resumes', t => {
     const cwd = testDirectory(t);
     const output = execFileSync(executable, ['--blocked-log'], {

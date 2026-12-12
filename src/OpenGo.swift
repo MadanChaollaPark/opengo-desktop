@@ -121,11 +121,20 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private func openLog(at log: URL) throws {
         // Only truncate a previous session's log, never a file used earlier this session.
         let restarting = sessionLogs.contains(log) && FileManager.default.fileExists(atPath: log.path)
-        if !restarting { try Data().write(to: log) }
-        let file = try FileHandle(forWritingTo: log)
+        // Check the opened file before truncating or appending. A regular log can
+        // be a hard link to another file, even if the path looked safe earlier.
+        let fd = Darwin.open(log.path, O_WRONLY | O_CREAT | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { throw CocoaError(.fileWriteUnknown) }
+        let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1 else {
+            throw CocoaError(.fileWriteUnknown)
+        }
         if restarting {
             try file.seekToEnd()
             try file.write(contentsOf: Data("\n--- Restarting local server ---\n".utf8))
+        } else {
+            try file.truncate(atOffset: 0)
         }
         logFile = file
         logURL = log
