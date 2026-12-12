@@ -201,6 +201,29 @@ extension Launcher {
         precondition(availableLog == fallback)
     }
 
+    func checkConcurrentLogs() throws {
+        let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
+        let second = Launcher()
+        let third = Launcher()
+        try prepareServerDirectory(root)
+        try logFile?.write(contentsOf: Data("first server\n".utf8))
+        try second.prepareServerDirectory(root)
+        try second.logFile?.write(contentsOf: Data("second server\n".utf8))
+        try third.prepareServerDirectory(root)
+        print(availableLog?.lastPathComponent ?? "no log")
+        print(second.availableLog?.lastPathComponent ?? "no log")
+        print(third.availableLog?.lastPathComponent ?? "no log")
+
+        // Retry can use the fallback again once the second server exits.
+        third.clearServer()
+        second.clearServer()
+        try second.prepareServerDirectory(root)
+        try second.logFile?.write(contentsOf: Data("second retry\n".utf8))
+        try logFile?.write(contentsOf: Data("still running\n".utf8))
+        second.clearServer()
+        clearServer()
+    }
+
     func checkLinkedLogs() throws {
         let files = FileManager.default
         let root = URL(fileURLWithPath: files.currentDirectoryPath, isDirectory: true)
@@ -669,6 +692,11 @@ if CommandLine.arguments.contains("--retry-launch") {
 
 if CommandLine.arguments.contains("--replaced-log-retry") {
     try Launcher().checkReplacedLogRetry()
+    exit(0)
+}
+
+if CommandLine.arguments.contains("--concurrent-logs") {
+    try Launcher().checkConcurrentLogs()
     exit(0)
 }
 

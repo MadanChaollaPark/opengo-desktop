@@ -14,7 +14,7 @@ To use a different browser, choose **OpenGo → Copy Address** and paste the add
 
 If the local server fails to start, times out, or quits unexpectedly, choose **Retry** in the alert to start it again. Choose **Cancel** to leave OpenGo idle and try later with **OpenGo → Open OpenGo**. Both options preserve earlier log entries until you quit and relaunch the app.
 
-Choose **OpenGo → Show Server Log in Finder** to locate the current log, even after you dismiss a startup error. If OpenGo can’t write `server.log`, it tries `server-fallback.log` in the same folder. If neither file is writable, OpenGo starts the server without logging and disables the log command for that attempt.
+Choose **OpenGo → Show Server Log in Finder** to locate the current log, even after you dismiss a startup error. If another copy of OpenGo is writing to `server.log` or the file is unwritable, OpenGo tries `server-fallback.log` in the same folder. If both files are unavailable, OpenGo starts the server without logging and disables the log command for that attempt.
 
 To check the running app’s version and build number, switch to OpenGo with **Command-Tab** and choose **OpenGo → About OpenGo**.
 

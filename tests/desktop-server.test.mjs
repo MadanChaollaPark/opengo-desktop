@@ -355,6 +355,17 @@ test('the launcher handles failures, reveals the log, and offers About, Retry, O
       'first failure\n--- Restarting local server ---\nsecond failure');
   });
 
+  await t.test('concurrent launchers leave active logs intact and retry without blocking', t => {
+    const cwd = testDirectory(t);
+    const output = execFileSync(executable, ['--concurrent-logs'], {
+      cwd, env, encoding: 'utf8', timeout: 5000,
+    });
+    assert.equal(readFileSync(join(cwd, 'server.log'), 'utf8'), 'first server\nstill running\n');
+    assert.equal(output, 'server.log\nserver-fallback.log\nno log\n');
+    assert.equal(readFileSync(join(cwd, 'server-fallback.log'), 'utf8'),
+      'second server\n\n--- Restarting local server ---\nsecond retry\n');
+  });
+
   await t.test('launch and retry never truncate or append to hard-linked files', t => {
     const cwd = testDirectory(t);
     execFileSync(executable, ['--linked-logs'], {

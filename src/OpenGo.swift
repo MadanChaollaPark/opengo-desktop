@@ -147,7 +147,9 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     private func openLog(at log: URL) throws {
-        let flags = O_WRONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC
+        // Skip a log held by another running copy before truncating or appending.
+        // O_NONBLOCK lets the launcher try the fallback immediately.
+        let flags = O_WRONLY | O_NOFOLLOW | O_EXLOCK | O_NONBLOCK | O_CLOEXEC
         var fd = Darwin.open(log.path, flags)
         let missing = fd < 0 && errno == ENOENT
         if missing {
