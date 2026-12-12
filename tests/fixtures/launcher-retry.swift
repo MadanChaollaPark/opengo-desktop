@@ -68,7 +68,7 @@ extension Launcher {
         }
     }
 
-    func checkStartupFailure(expectedStatus: Int32) {
+    func checkServerExit(expectedStatus: Int32) {
         let files = FileManager.default
         let root = URL(fileURLWithPath: files.currentDirectoryPath, isDirectory: true)
         precondition(files.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].path
@@ -76,9 +76,8 @@ extension Launcher {
         Bundle.testRoot = root
         startServer()
         guard let child = server else { preconditionFailure(NSAlert.lastMessage) }
-        child.waitUntilExit()
-        precondition(child.terminationReason == .exit && child.terminationStatus == expectedStatus)
         waitForExitHandling(child)
+        precondition(child.terminationReason == .exit && child.terminationStatus == expectedStatus)
         print(NSAlert.lastMessage.prefix { $0 != "\n" })
     }
 
@@ -391,7 +390,7 @@ extension Launcher {
         while startupOutput.isEmpty && child.isRunning {
             RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
         }
-        startupDeadlineReached(child)
+        stopUnreadyServer(child, reason: .timeout)
         waitForExitHandling(child)
         print("exit \(child.terminationStatus)")
     }
@@ -418,9 +417,9 @@ extension Launcher {
         // The deadline can run between two queued reads, even mid-character.
         let split = Data("Loading…".utf8).count - 1
         receive(data.prefix(split), from: child)
-        startupDeadlineReached(child)
+        stopUnreadyServer(child, reason: .timeout)
         receive(data.dropFirst(split), from: child)
-        precondition(startupTimedOut && child.isRunning && address == nil)
+        precondition(startupFailure == .timeout && child.isRunning && address == nil)
         copyAddress()
         try input.fileHandleForWriting.close()
         child.waitUntilExit()
@@ -531,8 +530,8 @@ extension Launcher {
         // Drive the deadline directly so a silent launch doesn't cost the test 30 seconds.
         let silent = try startSilentServer()
         receive(Data("OPENGO_READY http://127.0.0.1:0/\n".utf8), from: silent)
-        startupDeadlineReached(silent)
-        precondition(startupTimedOut)
+        stopUnreadyServer(silent, reason: .timeout)
+        precondition(startupFailure == .timeout)
         receive(stale, from: silent)
         precondition(address == nil)
         silent.waitUntilExit()
@@ -540,21 +539,21 @@ extension Launcher {
         // Cancel leaves the launcher idle for a later manual restart.
         serverExited(silent)
         precondition(NSAlert.lastMessage.contains("did not respond within 30 seconds"))
-        precondition(server == nil && !startupTimedOut)
+        precondition(server == nil && startupFailure == nil)
 
         let current = try startSilentServer()
         defer { clearServer() }
 
         // Old output must neither win readiness nor corrupt a split line.
-        startupDeadlineReached(silent)
+        stopUnreadyServer(silent, reason: .timeout)
         receive(stale, from: previous)
         receive(Data("OPENGO_RE".utf8), from: current)
         receive(Data("late fragment".utf8), from: previous)
         precondition(!validateMenuItem(copy))
         copyAddress()
         receive(Data("ADY http://127.0.0.1:17472/\n".utf8), from: current)
-        startupDeadlineReached(current)
-        precondition(!startupTimedOut && current.isRunning)
+        stopUnreadyServer(current, reason: .timeout)
+        precondition(startupFailure == nil && current.isRunning)
 
         // A menu or Dock reopen should work until Quit begins.
         print("reopen")
@@ -598,6 +597,16 @@ if CommandLine.arguments.contains("--late-diagnostic") {
     exit(0)
 }
 
+if CommandLine.arguments.contains("--closed-output") {
+    Launcher().checkServerExit(expectedStatus: 0)
+    exit(0)
+}
+
+if CommandLine.arguments.contains("--ports-busy") {
+    Launcher().checkServerExit(expectedStatus: EADDRINUSE)
+    exit(0)
+}
+
 if CommandLine.arguments.contains("--timeout-shutdown") {
     Launcher().checkTimeoutShutdown()
     exit(0)
@@ -629,12 +638,12 @@ if CommandLine.arguments.contains("--ready-address") {
 }
 
 if CommandLine.arguments.contains("--server-script-failure") {
-    Launcher().checkStartupFailure(expectedStatus: 1)
+    Launcher().checkServerExit(expectedStatus: 1)
     exit(0)
 }
 
 if CommandLine.arguments.contains("--listen-denied") {
-    Launcher().checkStartupFailure(expectedStatus: EACCES)
+    Launcher().checkServerExit(expectedStatus: EACCES)
     exit(0)
 }
 

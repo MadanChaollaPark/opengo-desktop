@@ -3,13 +3,16 @@ import Darwin
 
 final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private static let startupTimeout = 30
+    private static let exitGrace = DispatchTimeInterval.milliseconds(250)
+    private enum StartupFailure { case timeout, outputClosed }
+
     private var server: Process?
     private var lifetimePipe: Pipe?
     private var readyPipe: Pipe?
     private var logFile: FileHandle?
     private var startupOutput = Data()
     private var address: URL?
-    private var startupTimedOut = false
+    private var startupFailure: StartupFailure?
     private var quitting = false
 
     private struct LogIdentity: Hashable {
@@ -248,13 +251,13 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         try process.run()
         // Readiness precedes KataGo setup, so model downloads have no deadline here.
         DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(Self.startupTimeout)) { [weak self, weak process] in
-            if let process { self?.startupDeadlineReached(process) }
+            if let process { self?.stopUnreadyServer(process, reason: .timeout) }
         }
     }
 
-    private func startupDeadlineReached(_ process: Process) {
-        guard server === process, address == nil, !quitting, process.isRunning else { return }
-        startupTimedOut = true
+    private func stopUnreadyServer(_ process: Process, reason: StartupFailure) {
+        guard server === process, address == nil, startupFailure == nil, !quitting, process.isRunning else { return }
+        startupFailure = reason
         stopServer(process)
     }
 
@@ -264,7 +267,15 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if data.isEmpty {
             // EOF follows all queued reads, but can arrive on either side of termination.
             readyPipe = nil
-            if !process.isRunning { serverExited(process) }
+            if !process.isRunning {
+                serverExited(process)
+            } else if address == nil && startupFailure == nil {
+                // No readiness line can follow EOF. Give a child that's already exiting
+                // time to report its own failure (such as exhausted fallback ports).
+                DispatchQueue.main.asyncAfter(deadline: .now() + Self.exitGrace) { [weak self, weak process] in
+                    if let process { self?.stopUnreadyServer(process, reason: .outputClosed) }
+                }
+            }
             return
         }
         // Frame bytes before decoding. Reads can split UTF-8, and Swift treats CRLF as one Character.
@@ -276,7 +287,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             let prefix = "OPENGO_READY "
             // After the deadline, keep logging diagnostics but never open the stopping server.
             // Only the bound server root can complete startup. Port zero is a listen request.
-            if !startupTimedOut, address == nil, line.hasPrefix(prefix), process.isRunning,
+            if startupFailure == nil, address == nil, line.hasPrefix(prefix), process.isRunning,
                 let url = URL(string: String(line.dropFirst(prefix.count))),
                 let port = url.port, (1...65535).contains(port),
                 line == "\(prefix)http://127.0.0.1:\(port)/" {
@@ -309,13 +320,15 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if waitForOutput && readyPipe != nil {
             // Allow final stdout to reach receive(), even if termination arrived first.
             // A descendant holding the pipe open must not block Retry indefinitely.
-            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(250)) { [weak self, weak process] in
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.exitGrace) { [weak self, weak process] in
                 if let process { self?.serverExited(process, waitForOutput: false) }
             }
             return
         }
         var message: String
-        if startupTimedOut {
+        if startupFailure == .outputClosed {
+            message = "The local server closed its output before it was ready."
+        } else if startupFailure == .timeout {
             message = "The local server did not respond within \(Self.startupTimeout) seconds."
         } else if process.terminationReason == .uncaughtSignal {
             message = "The local server was stopped by signal \(process.terminationStatus)."
@@ -356,7 +369,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         logFile = nil
         server = nil
         address = nil
-        startupTimedOut = false
+        startupFailure = nil
         startupOutput = Data()
     }
 
@@ -393,7 +406,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let server, server.isRunning else { return .terminateNow }
         quitting = true
-        if !startupTimedOut { stopServer(server) }
+        if startupFailure == nil { stopServer(server) }
         return .terminateLater
     }
 }

@@ -116,6 +116,46 @@ test('the launcher handles failures, reveals the log, and offers About, Retry, O
     return { cwd, resources, server, launchFailure };
   }
 
+  await t.test('a server that closes stdout before readiness gets a prompt Retry and can clean up', t => {
+    const { cwd, resources, launchFailure } = startupFixture(t);
+    writeFileSync(join(resources, 'desktop-server.cjs'), `
+      const fs = require('node:fs');
+      process.on('SIGTERM', () => {});
+      process.stdin.once('end', () => console.error('cleanup complete'));
+      process.stdin.resume();
+      fs.writeSync(1, 'starting');
+      fs.closeSync(1);
+    `);
+    const message = launchFailure('--closed-output');
+    assert.match(message, /closed its output before it was ready/);
+    const log = join(cwd, 'Library/Application Support/OpenGo Desktop/server.log');
+    assert.equal(readFileSync(log, 'utf8'), 'cleanup complete\n\nstarting\n' + message + '\n');
+  });
+
+  await t.test('a port exhaustion exit just after stdout closes keeps its specific Retry message', t => {
+    const { resources, launchFailure } = startupFixture(t);
+    writeFileSync(join(resources, 'desktop-server.cjs'), `
+      const { constants } = require('node:os');
+      require('node:fs').closeSync(1);
+      setTimeout(() => process.exit(constants.errno.EADDRINUSE), 50);
+    `);
+    assert.match(launchFailure('--ports-busy'), /All local ports OpenGo tried are in use/);
+  });
+
+  await t.test('closing stdout after readiness leaves the server running until it exits', t => {
+    const { cwd, resources } = startupFixture(t);
+    writeFileSync(join(resources, 'desktop-server.cjs'), `
+      const fs = require('node:fs');
+      fs.writeSync(1, 'OPENGO_READY http://127.0.0.1:17472/\\n');
+      fs.closeSync(1);
+      setTimeout(() => process.exit(0), 750);
+    `);
+    const output = execFileSync(executable, ['--closed-output'], {
+      cwd, env: { ...env, TMPDIR: cwd, HOME: cwd, CFFIXED_USER_HOME: cwd }, encoding: 'utf8', timeout: 5000,
+    });
+    assert.equal(output, 'http://127.0.0.1:17472/\nalert [Retry, Cancel]\nThe local server exited with status 0.\n');
+  });
+
   await t.test('a timed-out server that ignores SIGTERM can clean up on stdin EOF before Retry', t => {
     const { cwd, resources } = startupFixture(t);
     writeFileSync(join(resources, 'desktop-server.cjs'), `
