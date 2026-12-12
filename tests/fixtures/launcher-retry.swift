@@ -584,6 +584,31 @@ extension Launcher {
         return child
     }
 
+    func checkOpenMenu() throws {
+        let item = makeMenu().items.first!.submenu!.item(withTitle: "Open OpenGo")!
+        func report(_ phase: String) {
+            let enabled = validateMenuItem(item)
+            print("\(phase) \(enabled) \(item.title)")
+        }
+
+        let silent = try startSilentServer()
+        report("starting")
+        stopUnreadyServer(silent, reason: .timeout)
+        report("timeout")
+        silent.waitUntilExit()
+        serverExited(silent)
+        report("cancelled")
+
+        let child = try startSilentServer()
+        report("restarting")
+        receive(Data("OPENGO_READY http://127.0.0.1:17472/\n".utf8), from: child)
+        report("ready")
+        child.terminate()
+        child.waitUntilExit()
+        report("exited")
+        clearServer()
+    }
+
     func checkReadyLines() throws {
         let child = try startSilentServer()
         defer {
@@ -727,6 +752,7 @@ extension Launcher {
         print("quitting")
         quitting = true
         showOpenGo()
+        precondition(!validateMenuItem(menu.item(withTitle: "Open OpenGo")!))
         precondition(!validateMenuItem(copy))
         copyAddress()
 
@@ -776,6 +802,11 @@ if CommandLine.arguments.contains("--replaced-log") {
 
 if CommandLine.arguments.contains("--partial-diagnostic") {
     try Launcher().checkPartialDiagnostic()
+    exit(0)
+}
+
+if CommandLine.arguments.contains("--open-menu") {
+    try Launcher().checkOpenMenu()
     exit(0)
 }
 

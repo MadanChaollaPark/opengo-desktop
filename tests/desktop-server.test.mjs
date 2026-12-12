@@ -112,6 +112,20 @@ test('the launcher handles failures, reveals the log, and offers About, Retry, O
     }
   }
 
+  await t.test('Open OpenGo shows startup and shutdown progress until it can open or restart the server', () => {
+    const output = execFileSync(executable, ['--open-menu'], { cwd: dir, env, encoding: 'utf8', timeout: 5000 });
+    assert.deepEqual(output.trim().split('\n'), [
+      'starting false Starting Local Server…',
+      'timeout false Stopping Local Server…',
+      'alert [Retry, Cancel]',
+      'cancelled true Open OpenGo',
+      'restarting false Starting Local Server…',
+      'http://127.0.0.1:17472/',
+      'ready true Open OpenGo',
+      'exited false Stopping Local Server…',
+    ]);
+  });
+
   await t.test('a split CRLF diagnostic does not hide an LF or CRLF readiness line', t => {
     const cwd = testDirectory(t);
     for (const args of [['--ready-lines'], ['--ready-lines', '--crlf']]) {

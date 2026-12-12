@@ -2,6 +2,7 @@ import AppKit
 import Darwin
 
 final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
+    private static let openTitle = "Open OpenGo"
     private static let startupTimeout = 30
     private static let exitGrace = DispatchTimeInterval.milliseconds(250)
     private static let maxBufferedLine = 64 * 1024
@@ -88,6 +89,15 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         switch menuItem.action {
+        case #selector(showOpenGo):
+            // After Cancel, Open starts a new server. Otherwise it needs a live address.
+            if !quitting && (server == nil || liveAddress != nil) {
+                menuItem.title = Self.openTitle
+                return true
+            }
+            let starting = !quitting && startupFailure == nil && server?.isRunning == true
+            menuItem.title = starting ? "Starting Local Server…" : "Stopping Local Server…"
+            return false
         case #selector(copyAddress): return liveAddress != nil
         case #selector(showServerLog): return availableLog != nil
         default: return true
@@ -102,7 +112,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         menu.addItem(withTitle: "About OpenGo",
             action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         menu.addItem(.separator())
-        let show = NSMenuItem(title: "Open OpenGo", action: #selector(showOpenGo), keyEquivalent: "o")
+        let show = NSMenuItem(title: Self.openTitle, action: #selector(showOpenGo), keyEquivalent: "o")
         show.target = self
         menu.addItem(show)
         let copy = NSMenuItem(title: "Copy Address", action: #selector(copyAddress), keyEquivalent: "")
