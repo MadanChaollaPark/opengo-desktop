@@ -350,12 +350,11 @@ test('the launcher handles failures, reveals the log, and offers About, Retry, O
       [missing + '\n', blocked + '\n', ''].join('\n--- Restarting local server ---\n'));
   });
 
-  await t.test('Retry explains a damaged executable helper and starts its replacement', t => {
+  function checkHelperReplacement(t, createHelper) {
     const cwd = testDirectory(t);
     const helpers = join(cwd, 'Contents/Helpers');
     mkdirSync(helpers, { recursive: true });
-    // A truncated helper can still have execute permission.
-    writeFileSync(join(helpers, 'node'), '', { mode: 0o755 });
+    createHelper(join(helpers, 'node'));
     const output = execFileSync(executable, ['--retry-launch'], {
       cwd, env: { ...env, TMPDIR: cwd, HOME: cwd, CFFIXED_USER_HOME: cwd }, encoding: 'utf8', timeout: 5000,
     });
@@ -364,6 +363,15 @@ test('the launcher handles failures, reveals the log, and offers About, Retry, O
     assert.match(message, /^The local server could not start\. .+ OpenGo’s bundled Node\.js.+Reinstall OpenGo/);
     const log = join(cwd, 'Library/Application Support/OpenGo Desktop/server.log');
     assert.equal(readFileSync(log, 'utf8'), message + '\n\n--- Restarting local server ---\n');
+  }
+
+  await t.test('Retry explains a damaged executable helper and starts its replacement', t => {
+    // A truncated helper can still have execute permission.
+    checkHelperReplacement(t, helper => writeFileSync(helper, '', { mode: 0o755 }));
+  });
+
+  await t.test('Retry identifies a directory in place of the Node helper and starts its replacement', t => {
+    checkHelperReplacement(t, helper => mkdirSync(helper, { mode: 0o755 }));
   });
 
   await t.test('Finder and alerts ignore a replacement file at the current log path', t => {

@@ -181,7 +181,11 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         lastLogPath = log
     }
 
-    private func invalidExecutable(_ error: Error) -> Bool {
+    private func invalidExecutable(at helper: URL, error: Error) -> Bool {
+        // A searchable directory also passes isExecutableFile. Follow links as Process.run does.
+        var info = stat()
+        guard stat(helper.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+            FileManager.default.isExecutableFile(atPath: helper.path) else { return true }
         // Execute permission alone doesn't mean macOS can load the binary.
         guard let failure = error as? POSIXError else { return false }
         return [.ENOEXEC, .EBADEXEC, .EBADARCH, .EBADMACHO].contains(failure.code)
@@ -210,8 +214,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                     default:
                         break
                     }
-                } else if let helper = server?.executableURL,
-                    !files.isExecutableFile(atPath: helper.path) || invalidExecutable(error) {
+                } else if let helper = server?.executableURL, invalidExecutable(at: helper, error: error) {
                     message += " OpenGo’s bundled Node.js helper is missing or cannot run. " +
                         "Reinstall OpenGo from the disk image."
                 }

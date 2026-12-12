@@ -141,6 +141,7 @@ extension Launcher {
             if files.fileExists(atPath: helper.path) {
                 NSAlert.onPresentation = nil
                 if files.isExecutableFile(atPath: helper.path) {
+                    try! files.moveItem(at: helper, to: root.appendingPathComponent("saved"))
                     try! replacement.write(to: helper)
                 }
                 try! files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: helper.path)
