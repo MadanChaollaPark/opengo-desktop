@@ -61,6 +61,36 @@ struct Bundle {
 }
 
 extension Launcher {
+    func checkBlockedDataFolder() throws {
+        let files = FileManager.default
+        let root = URL(fileURLWithPath: files.currentDirectoryPath, isDirectory: true)
+        let support = root.appendingPathComponent("Library/Application Support")
+        precondition(files.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].path == support.path)
+        Bundle.testRoot = root
+        try files.createDirectory(at: support, withIntermediateDirectories: true)
+        let blocker = support.appendingPathComponent("OpenGo Desktop")
+        try Data("keep me".utf8).write(to: blocker)
+
+        let helper = root.appendingPathComponent("Contents/Helpers/node")
+        try files.createDirectory(at: helper.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("#!/bin/sh\nexit 0\n".utf8).write(to: helper)
+        try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: helper.path)
+        NSAlert.onPresentation = {
+            precondition(self.server == nil && self.logFile == nil)
+            print(NSAlert.lastMessage)
+            NSAlert.onPresentation = nil
+            // Simulate a user moving the file before choosing Retry.
+            try! files.moveItem(at: blocker, to: root.appendingPathComponent("saved"))
+            return .alertFirstButtonReturn
+        }
+        startServer()
+        guard let child = server else { return }
+        clearServer()
+        child.waitUntilExit()
+        precondition(child.terminationStatus == 0)
+        print("retried")
+    }
+
     func checkLaunchRecovery() throws {
         let files = FileManager.default
         let root = URL(fileURLWithPath: files.currentDirectoryPath, isDirectory: true)
@@ -316,6 +346,11 @@ extension Launcher {
         NSAlert.response = .alertFirstButtonReturn
         serverExited(current)
     }
+}
+
+if CommandLine.arguments.contains("--blocked-data-folder") {
+    try Launcher().checkBlockedDataFolder()
+    exit(0)
 }
 
 if CommandLine.arguments.contains("--retry-launch") {

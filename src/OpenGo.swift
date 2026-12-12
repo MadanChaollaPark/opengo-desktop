@@ -133,14 +133,21 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     private func startServer() {
+        let files = FileManager.default
+        let support = files.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("OpenGo Desktop", isDirectory: true)
         // Process.run() can throw on every attempt. Retry without recursing.
         while !quitting && server == nil {
             do {
-                try launchServer()
+                try launchServer(in: support)
                 return
             } catch {
                 var message = "The local server could not start. \(error.localizedDescription)"
-                if let helper = server?.executableURL, !FileManager.default.isExecutableFile(atPath: helper.path) {
+                if server == nil, let attributes = try? files.attributesOfItem(atPath: support.path),
+                    attributes[.type] as? FileAttributeType == .typeRegular {
+                    message = "OpenGo can’t create its data folder because a file already exists at this location. " +
+                        "Move or rename the file, then choose Retry.\n\n\(support.path)"
+                } else if let helper = server?.executableURL, !files.isExecutableFile(atPath: helper.path) {
                     message += " OpenGo’s bundled Node.js helper is missing or cannot run. " +
                         "Reinstall OpenGo from the disk image."
                 }
@@ -151,15 +158,12 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
     }
 
-    private func launchServer() throws {
+    private func launchServer(in support: URL) throws {
         guard let resources = Bundle.main.resourceURL else {
             showError("The app bundle is missing its resources.")
             return
         }
-        let fileManager = FileManager.default
-        let support = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("OpenGo Desktop", isDirectory: true)
-        try fileManager.createDirectory(at: support, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
         openServerLog(in: support)
 
         let helpers = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers", isDirectory: true)

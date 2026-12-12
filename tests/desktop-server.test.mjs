@@ -49,6 +49,18 @@ test('the launcher handles failures, reveals the log, and offers About, Retry, O
     source, '-o', executable,
   ], { env, stdio: 'pipe' });
 
+  await t.test('Retry identifies a file blocking the data folder and succeeds after the user moves it', t => {
+    const cwd = testDirectory(t);
+    const output = execFileSync(executable, ['--blocked-data-folder'], {
+      cwd, env: { ...env, TMPDIR: cwd, HOME: cwd, CFFIXED_USER_HOME: cwd }, encoding: 'utf8', timeout: 5000,
+    });
+    const folder = join(cwd, 'Library/Application Support/OpenGo Desktop');
+    assert.match(output, /^alert \[Retry, Cancel\]\n.+data folder.+Move or rename/);
+    assert.ok(output.endsWith(folder + '\nretried\n'), output);
+    assert.equal(readFileSync(join(cwd, 'saved'), 'utf8'), 'keep me');
+    assert.equal(readFileSync(join(folder, 'server.log'), 'utf8'), '');
+  });
+
   await t.test('Retry explains a missing or non-executable bundled helper and starts it once repaired', t => {
     const cwd = testDirectory(t);
     const output = execFileSync(executable, ['--retry-launch'], {
