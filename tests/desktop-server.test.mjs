@@ -311,6 +311,33 @@ test('the launcher handles failures, reveals the log, and offers About, Retry, O
     assert.match(launchFailure(), /status 1\..+server\.js is empty\..+Reinstall OpenGo/);
   });
 
+  await t.test('Retry explains a missing dependency while loading the bundled server', t => {
+    const { cwd, resources, server, launchFailure } = startupFixture(t);
+    copyFileSync(new URL('../src/desktop-server.cjs', import.meta.url), join(resources, 'desktop-server.cjs'));
+    const entry = join(server, 'server.js');
+    writeFileSync(entry, "require('./missing-module');");
+    assert.match(launchFailure(), /status 1\..+find a file required by its bundled server.+Reinstall OpenGo/);
+    const log = readFileSync(join(cwd, 'Library/Application Support/OpenGo Desktop/server.log'), 'utf8');
+    assert.match(log, /Cannot find module '\.\/missing-module'/);
+
+    // A runtime failure after loading the bundle is not evidence of a missing app file.
+    writeFileSync(entry, "exports.createServer = () => require('./missing-module');");
+    assert.equal(launchFailure(), 'The local server exited with status 1.');
+  });
+
+  await t.test('Retry identifies a missing server dependency even without a log', t => {
+    const { cwd, resources, server } = startupFixture(t);
+    const support = join(cwd, 'Library/Application Support/OpenGo Desktop');
+    for (const name of ['server.log', 'server-fallback.log']) mkdirSync(join(support, name), { recursive: true });
+    copyFileSync(new URL('../src/desktop-server.cjs', import.meta.url), join(resources, 'desktop-server.cjs'));
+    writeFileSync(join(server, 'server.js'), "require('./missing-module');");
+    const output = execFileSync(executable, ['--server-script-failure'], {
+      cwd, env: { ...env, TMPDIR: cwd, HOME: cwd, CFFIXED_USER_HOME: cwd }, encoding: 'utf8', timeout: 5000,
+    });
+    assert.match(output, /^alert \[Retry, Cancel\]\n.+bundled server.+Reinstall OpenGo/);
+    assert.doesNotMatch(output, /Log:|missing-module/);
+  });
+
   await t.test('the launcher distinguishes unavailable server scripts from other status 1 exits', t => {
     const { resources, server, launchFailure } = startupFixture(t);
     assert.match(launchFailure(), /status 1\..+desktop-server\.cjs.+Reinstall OpenGo/);

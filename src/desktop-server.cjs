@@ -9,7 +9,24 @@ if (!process.env.OPENGO_STATE_DIR || !process.env.OPENGO_KATAGO_EXECUTABLE) {
   process.exit(1);
 }
 
-const { createServer } = require(path.join(__dirname, 'opengo/app/server/server.js'));
+// Report startup failures even without a writable log. A closed launcher
+// pipe must not mask the original error or change the exit status.
+function reportFailure(line) {
+  try {
+    writeSync(1, line + '\n');
+  } catch {}
+}
+
+function loadServer() {
+  try {
+    return require(path.join(__dirname, 'opengo/app/server/server.js'));
+  } catch (error) {
+    if (error?.code === 'MODULE_NOT_FOUND') reportFailure('OPENGO_MODULE_NOT_FOUND');
+    throw error;
+  }
+}
+
+const { createServer } = loadServer();
 const app = createServer();
 const defaultPort = 17471;
 const override = process.env.OPENGO_DESKTOP_PORT?.trim();
@@ -46,11 +63,7 @@ app.server.on('error', error => {
     }
     const range = port === preferredPort ? String(port) : preferredPort + '-' + port;
     console.error('OpenGo could not start its local server. Address in use: 127.0.0.1:' + range);
-    // Send the attempted ports to the launcher even when stderr has no log.
-    // Flush before exit, but keep the exit status if the launcher has gone away.
-    try {
-      writeSync(1, `OPENGO_PORTS_BUSY ${preferredPort} ${port}\n`);
-    } catch {}
+    reportFailure(`OPENGO_PORTS_BUSY ${preferredPort} ${port}`);
     process.exit(constants.errno.EADDRINUSE);
   }
   console.error('OpenGo could not start its local server:', error.message);

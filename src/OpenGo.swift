@@ -17,6 +17,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var streamingDiagnostic = false
     private var address: URL?
     private var busyPorts: ClosedRange<UInt16>?
+    private var missingServerModule = false
     private var startupFailure: StartupFailure?
     private var quitting = false
 
@@ -366,6 +367,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 line == "\(prefix)http://127.0.0.1:\(port)/" {
                 address = url
                 openBrowser = true
+            } else if !quitting, startupFailure == nil, address == nil, line == "OPENGO_MODULE_NOT_FOUND" {
+                missingServerModule = true
             } else if !quitting, address == nil, let ports = reportedBusyPorts(line) {
                 // The child may already have exited by the time its last line arrives.
                 busyPorts = ports
@@ -417,6 +420,9 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 return "OpenGo can’t read the bundled server file \(script)."
             }
             if info.st_size == 0 { return "The bundled server file \(script) is empty." }
+        }
+        if exitStatus == 1 && missingServerModule {
+            return "OpenGo couldn’t find a file required by its bundled server."
         }
         return nil
     }
@@ -500,6 +506,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         server = nil
         address = nil
         busyPorts = nil
+        missingServerModule = false
         startupFailure = nil
         startupOutput = Data()
         streamingDiagnostic = false
