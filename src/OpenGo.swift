@@ -485,9 +485,11 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let server, server.isRunning else { return .terminateNow }
+        guard let server else { return .terminateNow }
+        // Even after the child exits, serverExited may still be draining queued
+        // output. Let it flush the log and reply to Quit within its existing grace period.
         quitting = true
-        if startupFailure == nil { stopServer(server) }
+        if server.isRunning && startupFailure == nil { stopServer(server) }
         return .terminateLater
     }
 }

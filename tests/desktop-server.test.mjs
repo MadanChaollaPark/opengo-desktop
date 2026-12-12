@@ -60,14 +60,16 @@ test('the launcher handles failures, reveals the log, and offers About, Retry, O
         'Loading…\n\nLast detail\nThe local server exited with status 7.\n');
     });
 
-    await t.test(`Quit logs queued stdout and replies once ${scenario}`, t => {
-      const cwd = testDirectory(t);
-      const args = ['--late-diagnostic', '--quit'];
-      if (heldOpen) args.push('--hold-output');
-      const output = execFileSync(executable, args, { cwd, env, encoding: 'utf8', timeout: 5000 });
-      assert.equal(output, 'quit replies 1\n');
-      assert.equal(readFileSync(join(cwd, 'late.log'), 'utf8'), 'Loading…\n\nLast detail\n');
-    });
+    for (const timing of ['before', 'after']) {
+      await t.test(`Quit ${timing} exit handling logs queued stdout and replies once ${scenario}`, t => {
+        const cwd = testDirectory(t);
+        const args = ['--late-diagnostic', timing === 'before' ? '--quit' : '--quit-after-exit'];
+        if (heldOpen) args.push('--hold-output');
+        const output = execFileSync(executable, args, { cwd, env, encoding: 'utf8', timeout: 5000 });
+        assert.equal(output, 'quit replies 1\n');
+        assert.equal(readFileSync(join(cwd, 'late.log'), 'utf8'), 'Loading…\n\nLast detail\n');
+      });
+    }
   }
 
   await t.test('startup timeout keeps late diagnostics without accepting late readiness', () => {

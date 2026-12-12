@@ -432,6 +432,13 @@ extension Launcher {
         receive(data.prefix(split), from: child)
         quitting = CommandLine.arguments.contains("--quit")
         serverExited(child)
+        if CommandLine.arguments.contains("--quit-after-exit") {
+            // Quit arrives while the exit handler is waiting for the rest of stdout.
+            guard applicationShouldTerminate(NSApplication.shared) == .terminateLater else {
+                print("quit immediately")
+                return
+            }
+        }
         receive(data.dropFirst(split), from: child)
         if CommandLine.arguments.contains("--hold-output") {
             // A descendant keeping stdout open prevents the EOF notification.
