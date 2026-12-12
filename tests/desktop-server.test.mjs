@@ -49,6 +49,18 @@ test('the launcher handles failures, reveals the log, and offers About, Retry, O
     source, '-o', executable,
   ], { env, stdio: 'pipe' });
 
+  for (const heldOpen of [false, true]) {
+    const scenario = heldOpen ? 'without waiting forever for EOF' : 'as soon as EOF arrives';
+    await t.test(`server exit logs queued stdout and offers Retry ${scenario}`, t => {
+      const cwd = testDirectory(t);
+      const args = heldOpen ? ['--late-diagnostic', '--hold-output'] : ['--late-diagnostic'];
+      const output = execFileSync(executable, args, { cwd, env, encoding: 'utf8', timeout: 5000 });
+      assert.equal(output, 'alert [Retry, Cancel]\n');
+      assert.equal(readFileSync(join(cwd, 'late.log'), 'utf8'),
+        'Loading…\n\nLast detail\nThe local server exited with status 7.\n');
+    });
+  }
+
   await t.test('startup timeout keeps late diagnostics without accepting late readiness', () => {
     const output = execFileSync(executable, ['--timeout-diagnostics'], { cwd: dir, env, encoding: 'utf8', timeout: 5000 });
     assert.equal(output, 'alert [Retry, Cancel]\n');

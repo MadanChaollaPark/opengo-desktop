@@ -61,6 +61,13 @@ struct Bundle {
 }
 
 extension Launcher {
+    private func waitForExitHandling(_ child: Process) {
+        // Termination and stdout EOF are delivered separately on the main queue.
+        while server === child {
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+        }
+    }
+
     func checkStartupFailure(expectedStatus: Int32) {
         let files = FileManager.default
         let root = URL(fileURLWithPath: files.currentDirectoryPath, isDirectory: true)
@@ -71,7 +78,7 @@ extension Launcher {
         guard let child = server else { preconditionFailure(NSAlert.lastMessage) }
         child.waitUntilExit()
         precondition(child.terminationReason == .exit && child.terminationStatus == expectedStatus)
-        if server === child { serverExited(child) }
+        waitForExitHandling(child)
         print(NSAlert.lastMessage.prefix { $0 != "\n" })
     }
 
@@ -223,8 +230,7 @@ extension Launcher {
             guard let child = server else { preconditionFailure(NSAlert.lastMessage) }
             child.waitUntilExit()
             precondition(child.terminationStatus == 7)
-            // waitUntilExit may have already run the queued termination handler.
-            if server === child { serverExited(child) }
+            waitForExitHandling(child)
             NSWorkspace.selections = []
             showServerLog()
             if let log {
@@ -346,6 +352,34 @@ extension Launcher {
         receive(detail.suffix(1), from: child)
         child.waitUntilExit()
         serverExited(child)
+    }
+
+    func checkLateDiagnostic() throws {
+        try openLog(at: URL(fileURLWithPath: "late.log"))
+        let output = Pipe()
+        let child = Process()
+        child.executableURL = URL(fileURLWithPath: "/bin/sh")
+        child.arguments = ["-c", "printf 'Loading…\\nLast detail'; exit 7"]
+        child.environment = [:]
+        child.standardOutput = output
+        server = child
+        readyPipe = output
+        try child.run()
+        let data = try output.fileHandleForReading.readToEnd()!
+        child.waitUntilExit()
+
+        // Deliver termination between queued stdout reads, in the middle of the ellipsis.
+        let split = Data("Loading…".utf8).count - 1
+        receive(data.prefix(split), from: child)
+        serverExited(child)
+        receive(data.dropFirst(split), from: child)
+        if CommandLine.arguments.contains("--hold-output") {
+            // A descendant keeping stdout open prevents the EOF notification.
+            waitForExitHandling(child)
+        } else {
+            receive(Data(), from: child)
+            precondition(server == nil)
+        }
     }
 
     func checkTimeoutDiagnostics() throws {
@@ -542,6 +576,12 @@ extension Launcher {
         NSAlert.response = .alertFirstButtonReturn
         serverExited(current)
     }
+}
+
+if CommandLine.arguments.contains("--late-diagnostic") {
+    let launcher = Launcher()
+    try launcher.checkLateDiagnostic()
+    exit(0)
 }
 
 if CommandLine.arguments.contains("--timeout-diagnostics") {

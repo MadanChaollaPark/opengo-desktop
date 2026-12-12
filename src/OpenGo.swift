@@ -237,9 +237,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
         ready.fileHandleForReading.readabilityHandler = { [weak self, weak process] handle in
             let data = handle.availableData
-            if data.isEmpty {
-                handle.readabilityHandler = nil
-            } else if let process {
+            if data.isEmpty { handle.readabilityHandler = nil }
+            if let process {
                 DispatchQueue.main.async { self?.receive(data, from: process) }
             }
         }
@@ -262,6 +261,12 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private func receive(_ data: Data, from process: Process) {
         // Reads queued before clearServer() can arrive after a retry.
         guard !quitting, server === process else { return }
+        if data.isEmpty {
+            // EOF follows all queued reads, but can arrive on either side of termination.
+            readyPipe = nil
+            if !process.isRunning { serverExited(process) }
+            return
+        }
         // Frame bytes before decoding. Reads can split UTF-8, and Swift treats CRLF as one Character.
         startupOutput.append(data)
         while let end = startupOutput.firstIndex(of: 0x0A) {
@@ -294,11 +299,19 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
     }
 
-    private func serverExited(_ process: Process) {
+    private func serverExited(_ process: Process, waitForOutput: Bool = true) {
         guard server === process else { return }
         if quitting {
             clearServer()
             NSApp.reply(toApplicationShouldTerminate: true)
+            return
+        }
+        if waitForOutput && readyPipe != nil {
+            // Allow final stdout to reach receive(), even if termination arrived first.
+            // A descendant holding the pipe open must not block Retry indefinitely.
+            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(250)) { [weak self, weak process] in
+                if let process { self?.serverExited(process, waitForOutput: false) }
+            }
             return
         }
         var message: String
