@@ -193,10 +193,18 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 return
             } catch {
                 var message = "The local server could not start. \(error.localizedDescription)"
-                if server == nil, let attributes = try? files.attributesOfItem(atPath: support.path),
-                    attributes[.type] as? FileAttributeType == .typeRegular {
-                    message = "OpenGo can’t create its data folder because a file already exists at this location. " +
-                        "Move or rename the file, then choose Retry.\n\n\(support.path)"
+                if server == nil, let attributes = try? files.attributesOfItem(atPath: support.path) {
+                    switch attributes[.type] as? FileAttributeType {
+                    case .typeRegular:
+                        message = "OpenGo can’t create its data folder because a file already exists at this location. " +
+                            "Move or rename the file, then choose Retry.\n\n\(support.path)"
+                    case .typeSymbolicLink:
+                        message = "OpenGo can’t reach its data folder through this symbolic link. " +
+                            "Reconnect the drive or check that the link points to an accessible folder, " +
+                            "then choose Retry.\n\n\(support.path)"
+                    default:
+                        break
+                    }
                 } else if let helper = server?.executableURL,
                     !files.isExecutableFile(atPath: helper.path) || invalidExecutable(error) {
                     message += " OpenGo’s bundled Node.js helper is missing or cannot run. " +

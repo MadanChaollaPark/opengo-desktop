@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { constants } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -223,6 +223,18 @@ test('the launcher handles failures, reveals the log, and offers About, Retry, O
     assert.ok(output.endsWith(folder + '\nretried\n'), output);
     assert.equal(readFileSync(join(cwd, 'saved'), 'utf8'), 'keep me');
     assert.equal(readFileSync(join(folder, 'server.log'), 'utf8'), '');
+  });
+
+  await t.test('Retry explains an unavailable linked data folder and uses it once reconnected', t => {
+    const cwd = testDirectory(t);
+    const output = execFileSync(executable, ['--blocked-data-folder', '--linked-folder'], {
+      cwd, env: { ...env, TMPDIR: cwd, HOME: cwd, CFFIXED_USER_HOME: cwd }, encoding: 'utf8', timeout: 5000,
+    });
+    const folder = join(cwd, 'Library/Application Support/OpenGo Desktop');
+    assert.match(output, /^alert \[Retry, Cancel\]\n.+data folder.+symbolic link.+Reconnect.+Retry/);
+    assert.ok(output.endsWith(folder + '\nretried\n'), output);
+    assert.equal(readlinkSync(folder), join(cwd, 'external'));
+    assert.equal(readFileSync(join(cwd, 'external/server.log'), 'utf8'), '');
   });
 
   await t.test('Retry explains a missing or non-executable bundled helper and starts it once repaired', t => {
