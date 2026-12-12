@@ -14,7 +14,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
     private var logURL: URL?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        installMenu()
+        NSApp.mainMenu = makeMenu()
         startServer()
     }
 
@@ -36,18 +36,21 @@ final class Launcher: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func installMenu() {
+    private func makeMenu() -> NSMenu {
         let bar = NSMenu()
         let app = NSMenuItem()
         bar.addItem(app)
         let menu = NSMenu(title: "OpenGo")
+        menu.addItem(withTitle: "About OpenGo",
+            action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        menu.addItem(.separator())
         let show = NSMenuItem(title: "Open OpenGo", action: #selector(showOpenGo), keyEquivalent: "o")
         show.target = self
         menu.addItem(show)
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit OpenGo", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         app.submenu = menu
-        NSApp.mainMenu = bar
+        return bar
     }
 
     private func startServer() {

@@ -35,7 +35,7 @@ test('the launcher type-checks against macOS process and errno APIs', { skip: pr
   ], { env: { ...process.env, TMPDIR: dir, HOME: dir }, stdio: 'pipe' });
 });
 
-test('a silent server times out and only the live retry can open the browser', { skip: process.platform !== 'darwin' }, t => {
+test('the launcher offers About OpenGo and only opens the browser for a live retry after timeout', { skip: process.platform !== 'darwin' }, t => {
   const dir = testDirectory(t);
   const env = { ...process.env, TMPDIR: dir, HOME: dir };
   // Compile the fixture in the same file for private access, removing only the app entry point.
@@ -48,8 +48,10 @@ test('a silent server times out and only the live retry can open the browser', {
     'swiftc', '-target', 'arm64-apple-macos14.0', '-module-cache-path', join(dir, 'cache'),
     source, '-o', executable,
   ], { env, stdio: 'pipe' });
-  const events = execFileSync(executable, { cwd: dir, env, encoding: 'utf8', timeout: 5000 });
-  assert.deepEqual(events.trim().split('\n'), [
+  const output = execFileSync(executable, { cwd: dir, env, encoding: 'utf8', timeout: 5000 });
+  const [aboutAction, ...events] = output.trim().split('\n');
+  assert.equal(aboutAction, 'orderFrontStandardAboutPanel:');
+  assert.deepEqual(events, [
     'http://127.0.0.1:17472/',
     'reopen',
     'http://127.0.0.1:17472/',

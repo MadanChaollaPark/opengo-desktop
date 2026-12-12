@@ -8,6 +8,12 @@ struct NSWorkspace {
 }
 
 extension Launcher {
+    func aboutAction() -> String {
+        let menu = makeMenu().items.first?.submenu
+        guard let action = menu?.item(withTitle: "About OpenGo")?.action else { return "missing" }
+        return NSStringFromSelector(action)
+    }
+
     private func startSilentServer() throws -> Process {
         let child = Process()
         let input = Pipe()
@@ -72,4 +78,5 @@ extension Launcher {
 }
 
 let launcher = Launcher()
+print(launcher.aboutAction())
 try launcher.checkRetry()
