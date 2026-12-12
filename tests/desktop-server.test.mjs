@@ -173,6 +173,23 @@ test('the launcher handles failures, reveals the log, and offers About, Retry, O
       'cleanup complete\n\nstarting\nThe local server did not respond within 30 seconds.\n');
   });
 
+  await t.test('Retry identifies an empty bootstrap even though Node exits successfully', t => {
+    const { resources, launchFailure } = startupFixture(t);
+    const bootstrap = join(resources, 'desktop-server.cjs');
+    writeFileSync(bootstrap, '');
+    assert.match(launchFailure('--closed-output'), /status 0\..+desktop-server\.cjs is empty\..+Reinstall OpenGo/);
+    // A nonempty script can exit normally without ever loading server.js.
+    writeFileSync(bootstrap, 'process.exit(0);');
+    assert.equal(launchFailure('--closed-output'), 'The local server exited with status 0.');
+  });
+
+  await t.test('Retry identifies an empty server module loaded by the desktop bootstrap', t => {
+    const { resources, server, launchFailure } = startupFixture(t);
+    copyFileSync(new URL('../src/desktop-server.cjs', import.meta.url), join(resources, 'desktop-server.cjs'));
+    writeFileSync(join(server, 'server.js'), '');
+    assert.match(launchFailure(), /status 1\..+server\.js is empty\..+Reinstall OpenGo/);
+  });
+
   await t.test('the launcher distinguishes unavailable server scripts from other status 1 exits', t => {
     const { resources, server, launchFailure } = startupFixture(t);
     assert.match(launchFailure(), /status 1\..+desktop-server\.cjs.+Reinstall OpenGo/);

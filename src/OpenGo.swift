@@ -299,15 +299,21 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
     }
 
-    private var unavailableServerScript: String? {
-        guard let resources = Bundle.main.resourceURL else { return nil }
-        let files = FileManager.default
-        return ["desktop-server.cjs", "opengo/app/server/server.js"].first { script in
+    private func serverScriptProblem(exitStatus: Int32) -> String? {
+        guard exitStatus == 0 || exitStatus == 1, let resources = Bundle.main.resourceURL else { return nil }
+        // An empty entry point exits successfully. An empty module leaves createServer undefined.
+        var scripts = ["desktop-server.cjs"]
+        if exitStatus == 1 { scripts.append("opengo/app/server/server.js") }
+        for script in scripts {
             let path = resources.appendingPathComponent(script).path
-            var directory: ObjCBool = false
-            return !files.fileExists(atPath: path, isDirectory: &directory) || directory.boolValue ||
-                !files.isReadableFile(atPath: path)
+            var info = stat()
+            guard stat(path, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+                FileManager.default.isReadableFile(atPath: path) else {
+                return "OpenGo can’t read the bundled server file \(script)."
+            }
+            if info.st_size == 0 { return "The bundled server file \(script) is empty." }
         }
+        return nil
     }
 
     private func serverExited(_ process: Process, waitForOutput: Bool = true) {
@@ -341,9 +347,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             message = "All local ports OpenGo tried are in use. \(advice) before retrying."
         } else {
             message = "The local server exited with status \(process.terminationStatus)."
-            if address == nil, process.terminationStatus == 1, let script = unavailableServerScript {
-                message += " OpenGo can’t read the bundled server file \(script). " +
-                    "Reinstall OpenGo from the disk image."
+            if address == nil, let problem = serverScriptProblem(exitStatus: process.terminationStatus) {
+                message += " \(problem) Reinstall OpenGo from the disk image."
             }
         }
         // Both streams can end mid-line. Separate stderr, buffered stdout and the failure message.
