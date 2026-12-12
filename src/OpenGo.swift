@@ -24,6 +24,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var serverModuleProblem: String?
     private var startupFailure: StartupFailure?
     private var awaitingRetry = false
+    private var openingBrowserFor: Process?
     private var quitting = false
 
     private struct LogIdentity: Hashable {
@@ -57,8 +58,17 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         return address
     }
 
+    private var openInProgress: Bool {
+        awaitingRetry || (server != nil && openingBrowserFor === server)
+    }
+
     @objc private func showOpenGo() {
+        guard !openInProgress else { return }
         if let address = liveAddress, let server {
+            // A Dock reopen can arrive during the browser alert. A replacement
+            // server must still be able to open its own address on readiness.
+            openingBrowserFor = server
+            defer { openingBrowserFor = nil }
             if !NSWorkspace.shared.open(address) {
                 let message = "OpenGo is running, but macOS could not open the browser. " +
                     "Copy this address and paste it into your browser.\n\n\(address.absoluteString)"
@@ -66,7 +76,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                     copyAddress()
                 }
             }
-        } else if !quitting && !awaitingRetry && server == nil {
+        } else if !quitting && server == nil {
             startServer()
         }
     }
@@ -99,7 +109,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             // After Cancel, Open starts a new server. Otherwise it needs a live address.
             if !quitting && (server == nil || liveAddress != nil) {
                 menuItem.title = Self.openTitle
-                return !awaitingRetry
+                return !openInProgress
             }
             let starting = !quitting && startupFailure == nil && server?.isRunning == true
             menuItem.title = starting ? "Starting Local Server…" : "Stopping Local Server…"

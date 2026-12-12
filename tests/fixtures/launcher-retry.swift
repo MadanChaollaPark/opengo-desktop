@@ -220,6 +220,36 @@ extension Launcher {
         precondition(availableLog == fallback)
     }
 
+    func checkReopenDuringBrowserAlert() throws {
+        let menu = makeMenu().items.first!.submenu!
+        let open = menu.item(withTitle: "Open OpenGo")!
+        let copy = menu.item(withTitle: "Copy Address")!
+        let child = try startSilentServer()
+        defer {
+            let current = server
+            clearServer()
+            current?.waitUntilExit()
+        }
+        NSWorkspace.canOpen = false
+        NSAlert.onPresentation = {
+            NSAlert.onPresentation = nil
+            print("during alert open \(self.validateMenuItem(open)) copy \(self.validateMenuItem(copy))")
+            _ = self.applicationShouldHandleReopen(NSApplication.shared, hasVisibleWindows: true)
+            NSWorkspace.canOpen = true
+            if CommandLine.arguments.contains("--replace-server") {
+                // A replacement server can become ready before the old alert returns.
+                self.clearServer()
+                child.waitUntilExit()
+                let next = try! self.startSilentServer()
+                self.receive(Data("OPENGO_READY http://127.0.0.1:17473/\n".utf8), from: next)
+            }
+            return .alertFirstButtonReturn
+        }
+        receive(Data("OPENGO_READY http://127.0.0.1:17472/\n".utf8), from: child)
+        print("after alert open \(validateMenuItem(open))")
+        _ = applicationShouldHandleReopen(NSApplication.shared, hasVisibleWindows: false)
+    }
+
     func checkReopenDuringRetry() {
         let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
         precondition(FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].path
@@ -879,6 +909,11 @@ if CommandLine.arguments.contains("--retry-launch") {
 
 if CommandLine.arguments.contains("--replaced-log-retry") {
     try Launcher().checkReplacedLogRetry()
+    exit(0)
+}
+
+if CommandLine.arguments.contains("--reopen-during-browser-alert") {
+    try Launcher().checkReopenDuringBrowserAlert()
     exit(0)
 }
 

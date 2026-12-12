@@ -541,6 +541,24 @@ test('the launcher handles failures, reveals the log, and offers About, Retry, O
       'first failure\n--- Restarting local server ---\nsecond failure');
   });
 
+  await t.test('Dock reopen cannot stack browser alerts or block a replacement server', () => {
+    const original = 'http://127.0.0.1:17472/';
+    const replacement = 'http://127.0.0.1:17473/';
+    for (const replace of [false, true]) {
+      const args = ['--reopen-during-browser-alert'];
+      if (replace) args.push('--replace-server');
+      const output = execFileSync(executable, args, { cwd: dir, env, encoding: 'utf8', timeout: 5000 });
+      assert.deepEqual(output.trim().split('\n'), [
+        original,
+        'alert [Copy Address, Cancel]',
+        'during alert open false copy true',
+        ...(replace ? [replacement] : ['clear clipboard', 'copy ' + original]),
+        'after alert open true',
+        replace ? replacement : original,
+      ]);
+    }
+  });
+
   for (const failure of ['missing helper', 'server exit']) {
     await t.test(`Dock reopen waits for the Retry decision after ${failure}`, t => {
       const { cwd, resources } = startupFixture(t);
