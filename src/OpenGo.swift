@@ -23,6 +23,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var busyPorts: ClosedRange<UInt16>?
     private var serverModuleProblem: String?
     private var startupFailure: StartupFailure?
+    private var awaitingRetry = false
     private var quitting = false
 
     private struct LogIdentity: Hashable {
@@ -65,7 +66,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                     copyAddress()
                 }
             }
-        } else if !quitting && server == nil {
+        } else if !quitting && !awaitingRetry && server == nil {
             startServer()
         }
     }
@@ -98,7 +99,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             // After Cancel, Open starts a new server. Otherwise it needs a live address.
             if !quitting && (server == nil || liveAddress != nil) {
                 menuItem.title = Self.openTitle
-                return true
+                return !awaitingRetry
             }
             let starting = !quitting && startupFailure == nil && server?.isRunning == true
             menuItem.title = starting ? "Starting Local Server…" : "Stopping Local Server…"
@@ -263,7 +264,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 }
                 try? logFile?.write(contentsOf: Data((message + "\n").utf8))
                 clearServer(keepLogLocked: true)
-                guard showError(message, actionTitle: "Retry") else { return }
+                guard offerRetry(message) else { return }
             }
         }
     }
@@ -484,7 +485,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         startupOutput = Data()
         try? logFile?.write(contentsOf: Data("\n\(pending)\(message)\n".utf8))
         clearServer(keepLogLocked: true)
-        if showError(message, actionTitle: "Retry") && server == nil {
+        if offerRetry(message) && server == nil {
             showOpenGo()
         }
     }
@@ -514,6 +515,13 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         startupFailure = nil
         startupOutput = Data()
         streamingDiagnostic = false
+    }
+
+    private func offerRetry(_ message: String) -> Bool {
+        // The modal run loop can deliver a Dock reopen after we cleared the failed server.
+        awaitingRetry = true
+        defer { awaitingRetry = false }
+        return showError(message, actionTitle: "Retry")
     }
 
     @discardableResult

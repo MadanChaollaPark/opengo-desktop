@@ -220,6 +220,27 @@ extension Launcher {
         precondition(availableLog == fallback)
     }
 
+    func checkReopenDuringRetry() {
+        let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
+        precondition(FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].path
+            == root.appendingPathComponent("Library/Application Support").path)
+        Bundle.testRoot = root
+        let item = makeMenu().items.first!.submenu!.item(withTitle: "Open OpenGo")!
+        NSAlert.onPresentation = {
+            NSAlert.onPresentation = nil
+            print("during alert \(self.validateMenuItem(item))")
+            // Simulate a Dock reopen delivered by the alert's modal run loop.
+            _ = self.applicationShouldHandleReopen(NSApplication.shared, hasVisibleWindows: true)
+            print("started during alert \(self.server != nil)")
+            return .alertSecondButtonReturn
+        }
+        showOpenGo()
+        if let child = server { waitForExitHandling(child) }
+        print("after cancel \(validateMenuItem(item))")
+        _ = applicationShouldHandleReopen(NSApplication.shared, hasVisibleWindows: false)
+        if let child = server { waitForExitHandling(child) }
+    }
+
     func checkIdleLog() throws {
         let files = FileManager.default
         let root = URL(fileURLWithPath: files.currentDirectoryPath, isDirectory: true)
@@ -858,6 +879,11 @@ if CommandLine.arguments.contains("--retry-launch") {
 
 if CommandLine.arguments.contains("--replaced-log-retry") {
     try Launcher().checkReplacedLogRetry()
+    exit(0)
+}
+
+if CommandLine.arguments.contains("--reopen-during-retry") {
+    Launcher().checkReopenDuringRetry()
     exit(0)
 }
 

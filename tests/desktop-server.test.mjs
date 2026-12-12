@@ -542,6 +542,22 @@ test('the launcher handles failures, reveals the log, and offers About, Retry, O
   });
 
   for (const failure of ['missing helper', 'server exit']) {
+    await t.test(`Dock reopen waits for the Retry decision after ${failure}`, t => {
+      const { cwd, resources } = startupFixture(t);
+      if (failure === 'missing helper') rmSync(join(cwd, 'Contents/Helpers/node'));
+      else writeFileSync(join(resources, 'desktop-server.cjs'), 'process.exit(7);');
+      const output = execFileSync(executable, ['--reopen-during-retry'], {
+        cwd, env: { ...env, TMPDIR: cwd, HOME: cwd, CFFIXED_USER_HOME: cwd }, encoding: 'utf8', timeout: 5000,
+      });
+      assert.deepEqual(output.trim().split('\n'), [
+        'alert [Retry, Cancel]',
+        'during alert false',
+        'started during alert false',
+        'after cancel true',
+        'alert [Retry, Cancel]',
+      ]);
+    });
+
     await t.test(`another launcher preserves the log between Cancel and reopen after ${failure}`, t => {
       const { cwd, resources } = startupFixture(t);
       if (failure === 'missing helper') rmSync(join(cwd, 'Contents/Helpers/node'));
