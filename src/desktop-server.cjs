@@ -10,7 +10,14 @@ if (!process.env.OPENGO_STATE_DIR || !process.env.OPENGO_KATAGO_EXECUTABLE) {
 
 const { createServer } = require(path.join(__dirname, 'opengo/app/server/server.js'));
 const app = createServer();
-const preferredPort = Number(process.env.OPENGO_DESKTOP_PORT ?? 17471);
+const defaultPort = 17471;
+const override = process.env.OPENGO_DESKTOP_PORT?.trim();
+let preferredPort = Number(override ?? defaultPort);
+// Invalid ports throw before the server's error handler can retry. Zero requests a free port.
+if (override === '' || !Number.isInteger(preferredPort) || preferredPort < 0 || preferredPort > 65535) {
+  console.warn('Ignoring invalid OPENGO_DESKTOP_PORT. Trying port ' + defaultPort + ' instead.');
+  preferredPort = defaultPort;
+}
 const lastPort = Math.min(preferredPort + 9, 65535);
 let port = preferredPort;
 let stopping = false;

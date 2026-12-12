@@ -157,6 +157,26 @@ test('the launcher handles failures, reveals the log, and offers About, Retry, O
     ['first failure', 'second failure', 'server ready'].join('\n--- Restarting local server ---\n'));
 });
 
+test('invalid port overrides warn and recover using the normal fallback range', t => {
+  for (const value of ['invalid-port', '-1', '123.5', '65536', '   ']) {
+    const child = launch(t, { OPENGO_DESKTOP_PORT: value, FREE_PORT: '17472' });
+    assert.equal(child.status, 0, child.stderr);
+    assert.match(child.stderr, /OPENGO_DESKTOP_PORT.*17471/);
+    assert.ok(!child.stderr.includes(value));
+    assert.deepEqual(child.stdout.trim().split('\n'), [
+      'bind 127.0.0.1 17471', 'bind 127.0.0.1 17472',
+      'OPENGO_READY http://127.0.0.1:17472/', 'engine', 'setup',
+    ]);
+  }
+});
+
+test('an explicit zero still requests an OS-assigned port', t => {
+  const child = launch(t, { OPENGO_DESKTOP_PORT: '0' });
+  assert.equal(child.status, 0, child.stderr);
+  assert.equal(child.stderr, '');
+  assert.match(child.stdout, /^bind 127\.0\.0\.1 0\n/);
+});
+
 test('the last fallback port announces readiness and starts setup once', t => {
   const child = launch(t, { FREE_PORT: '17480' });
   assert.equal(child.status, 0, child.stderr);
