@@ -1,0 +1,66 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { constants } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+
+function testDirectory(t) {
+  const build = join(import.meta.dirname, '..', '.build');
+  mkdirSync(build, { recursive: true });
+  const dir = mkdtempSync(join(build, 'desktop-ports-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+function launch(t, env) {
+  const dir = testDirectory(t);
+  const server = join(dir, 'opengo/app/server');
+  mkdirSync(server, { recursive: true });
+  copyFileSync(new URL('../src/desktop-server.cjs', import.meta.url), join(dir, 'desktop-server.cjs'));
+  copyFileSync(new URL('./fixtures/port-server.cjs', import.meta.url), join(server, 'server.js'));
+  const child = spawnSync(process.execPath, ['desktop-server.cjs'], {
+    cwd: dir, encoding: 'utf8', timeout: 5000,
+    env: { HOME: dir, OPENGO_STATE_DIR: dir, OPENGO_KATAGO_EXECUTABLE: join(dir, 'unused'), ...env },
+  });
+  if (child.error) throw child.error;
+  return child;
+}
+
+test('the launcher type-checks against macOS process and errno APIs', { skip: process.platform !== 'darwin' }, t => {
+  const dir = testDirectory(t);
+  execFileSync('xcrun', [
+    'swiftc', '-parse-as-library', '-typecheck', '-target', 'arm64-apple-macos14.0',
+    '-module-cache-path', join(dir, 'cache'), join(import.meta.dirname, '../src/OpenGo.swift'),
+  ], { env: { ...process.env, TMPDIR: dir, HOME: dir }, stdio: 'pipe' });
+});
+
+test('the last fallback port announces readiness and starts setup once', t => {
+  const child = launch(t, { FREE_PORT: '17480' });
+  assert.equal(child.status, 0, child.stderr);
+  assert.deepEqual(child.stdout.trim().split('\n'), [
+    ...Array.from({ length: 10 }, (_, i) => 'bind 127.0.0.1 ' + (17471 + i)),
+    'OPENGO_READY http://127.0.0.1:17480/', 'engine', 'setup',
+  ]);
+});
+
+test('exhaustion reports the attempted range to the log and signals the launcher', t => {
+  const child = launch(t, { FREE_PORT: '17481' });
+  assert.equal(child.status, constants.errno.EADDRINUSE, child.stderr);
+  assert.match(child.stderr, /17471-17480/);
+  assert.doesNotMatch(child.stdout, /OPENGO_READY|engine|setup|17481/);
+});
+
+test('a collision on port 65535 never attempts an invalid port', t => {
+  const child = launch(t, { OPENGO_DESKTOP_PORT: '65535', FREE_PORT: '65536' });
+  assert.equal(child.status, constants.errno.EADDRINUSE, child.stderr);
+  assert.match(child.stderr, /65535/);
+  assert.equal(child.stdout, 'bind 127.0.0.1 65535\n');
+});
+
+test('other bind errors fail immediately without reporting a port conflict', t => {
+  const child = launch(t, { FREE_PORT: '17481', BIND_ERROR: 'EACCES' });
+  assert.equal(child.status, 1);
+  assert.match(child.stderr, /EACCES/);
+  assert.equal(child.stdout, 'bind 127.0.0.1 17471\n');
+});

@@ -1,5 +1,6 @@
 'use strict';
 
+const { constants } = require('node:os');
 const path = require('node:path');
 
 if (!process.env.OPENGO_STATE_DIR || !process.env.OPENGO_KATAGO_EXECUTABLE) {
@@ -10,6 +11,7 @@ if (!process.env.OPENGO_STATE_DIR || !process.env.OPENGO_KATAGO_EXECUTABLE) {
 const { createServer } = require(path.join(__dirname, 'opengo/app/server/server.js'));
 const app = createServer();
 const preferredPort = Number(process.env.OPENGO_DESKTOP_PORT ?? 17471);
+const lastPort = Math.min(preferredPort + 9, 65535);
 let port = preferredPort;
 let stopping = false;
 
@@ -23,9 +25,15 @@ function shutdown() {
 }
 
 app.server.on('error', error => {
-  if (!stopping && error.code === 'EADDRINUSE' && preferredPort > 0 && port < preferredPort + 9) {
-    app.server.listen(++port, '127.0.0.1');
-    return;
+  if (!stopping && error.code === 'EADDRINUSE' && preferredPort > 0) {
+    if (port < lastPort) {
+      // The original listen callback is still waiting for the first successful bind.
+      app.server.listen(++port, '127.0.0.1');
+      return;
+    }
+    const range = port === preferredPort ? String(port) : preferredPort + '-' + port;
+    console.error('OpenGo could not start its local server. Address in use: 127.0.0.1:' + range);
+    process.exit(constants.errno.EADDRINUSE);
   }
   console.error('OpenGo could not start its local server:', error.message);
   process.exit(1);

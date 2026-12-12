@@ -119,9 +119,13 @@ final class Launcher: NSObject, NSApplicationDelegate {
 
     private func serverExited(_ process: Process) {
         guard server === process else { return }
+        let portsBusy = address == nil && process.terminationReason == .exit &&
+            process.terminationStatus == EADDRINUSE
         clearServer()
         if quitting {
             NSApp.reply(toApplicationShouldTerminate: true)
+        } else if portsBusy {
+            showError("All local ports OpenGo tried are in use. Quit any other copy of OpenGo or free a port listed in the log, then choose Open OpenGo from the app menu to retry.")
         } else {
             showError("The local server quit (status \(process.terminationStatus)). Use Open OpenGo in the app menu to try again.")
         }
