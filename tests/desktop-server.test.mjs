@@ -311,6 +311,21 @@ test('the launcher handles failures, reveals the log, and offers About, Retry, O
     assert.match(launchFailure(), /status 1\..+server\.js is empty\..+Reinstall OpenGo/);
   });
 
+  await t.test('Retry identifies a nonempty server module missing its startup function', t => {
+    const { cwd, resources, server, launchFailure } = startupFixture(t);
+    copyFileSync(new URL('../src/desktop-server.cjs', import.meta.url), join(resources, 'desktop-server.cjs'));
+    const entry = join(server, 'server.js');
+    // A truncated file may still parse but never reach its export.
+    writeFileSync(entry, 'function createServer() {}');
+    assert.match(launchFailure(), /status 1\..+server\.js.+incomplete or incompatible.+Reinstall OpenGo/);
+    const log = readFileSync(join(cwd, 'Library/Application Support/OpenGo Desktop/server.log'), 'utf8');
+    assert.match(log, /TypeError: .*createServer/);
+
+    // A failure inside a valid startup function shouldn't trigger reinstall advice.
+    writeFileSync(entry, "exports.createServer = () => { throw new TypeError('startup failed'); };");
+    assert.equal(launchFailure(), 'The local server exited with status 1.');
+  });
+
   await t.test('Retry explains a missing dependency while loading the bundled server', t => {
     const { cwd, resources, server, launchFailure } = startupFixture(t);
     copyFileSync(new URL('../src/desktop-server.cjs', import.meta.url), join(resources, 'desktop-server.cjs'));

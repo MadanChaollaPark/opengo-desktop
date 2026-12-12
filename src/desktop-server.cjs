@@ -26,7 +26,11 @@ function loadServer() {
   }
 }
 
-const { createServer } = loadServer();
+const createServer = loadServer()?.createServer;
+if (typeof createServer !== 'function') {
+  reportFailure('OPENGO_INVALID_SERVER_MODULE');
+  throw new TypeError('The bundled server.js must export a createServer function.');
+}
 const app = createServer();
 const defaultPort = 17471;
 const override = process.env.OPENGO_DESKTOP_PORT?.trim();
