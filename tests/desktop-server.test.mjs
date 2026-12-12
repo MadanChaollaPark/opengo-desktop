@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { constants } from 'node:os';
 import { join } from 'node:path';
@@ -13,15 +14,21 @@ function testDirectory(t) {
   return dir;
 }
 
-function launch(t, env, timeout = 5000) {
+function serverOptions(t, env, timeout = 5000) {
   const dir = testDirectory(t);
   const server = join(dir, 'opengo/app/server');
   mkdirSync(server, { recursive: true });
   copyFileSync(new URL('../src/desktop-server.cjs', import.meta.url), join(dir, 'desktop-server.cjs'));
   copyFileSync(new URL('./fixtures/port-server.cjs', import.meta.url), join(server, 'server.js'));
-  const child = spawnSync(process.execPath, ['desktop-server.cjs'], {
-    cwd: dir, encoding: 'utf8', timeout, killSignal: 'SIGKILL',
+  return {
+    cwd: dir, timeout, killSignal: 'SIGKILL',
     env: { HOME: dir, OPENGO_STATE_DIR: dir, OPENGO_KATAGO_EXECUTABLE: join(dir, 'unused'), ...env },
+  };
+}
+
+function launch(t, env, timeout) {
+  const child = spawnSync(process.execPath, ['desktop-server.cjs'], {
+    ...serverOptions(t, env, timeout), encoding: 'utf8',
   });
   if (child.error) throw child.error;
   return child;
@@ -604,6 +611,28 @@ test('the last fallback port announces readiness and starts setup once', t => {
     ...Array.from({ length: 10 }, (_, i) => 'bind 127.0.0.1 ' + (17471 + i)),
     'OPENGO_READY http://127.0.0.1:17480/', 'engine', 'setup',
   ]);
+});
+
+test('losing the readiness pipe before a fallback bind skips KataGo startup', async t => {
+  const child = spawn(process.execPath, ['desktop-server.cjs'], serverOptions(t, {
+    FREE_PORT: '17472', BIND_ON_STDIN: 'data',
+  }));
+  const closed = once(child, 'close');
+  let trace = '';
+  child.stderr.on('data', data => { trace += data; });
+  // Release the pending bind only after the launcher has closed its read end.
+  child.stdout.destroy();
+  child.stdin.end('bind');
+  assert.deepEqual(await closed, [0, null], trace);
+  assert.equal(trace, 'bind 127.0.0.1 17471\nbind 127.0.0.1 17472\nclosing\n');
+});
+
+test('a bind completing during shutdown neither announces readiness nor starts KataGo', t => {
+  // The launcher lifetime handler runs first on EOF, then the pending bind completes.
+  const child = launch(t, { BIND_ON_STDIN: 'end' });
+  assert.equal(child.status, 0, child.stderr);
+  assert.equal(child.stdout, '');
+  assert.equal(child.stderr, 'bind 127.0.0.1 17471\nclosing\n');
 });
 
 test('the server exits if cleanup stalls after the launcher disappears', t => {

@@ -4,26 +4,31 @@ const http = require('node:http');
 
 exports.createServer = () => {
   const server = http.createServer();
+  // Keep the trace visible when the test closes the readiness pipe.
+  const bindOn = process.env.BIND_ON_STDIN;
+  const trace = bindOn ? console.error : console.log;
   // Keep Node's listen callback registration and port validation. Replace
   // only the final bind so the tests never need to reserve ten local ports.
   server._listen2 = (address, port) => {
-    console.log('bind', address, port);
+    trace('bind', address, port);
     if (port < Number(process.env.FREE_PORT)) {
       const code = process.env.BIND_ERROR || 'EADDRINUSE';
       const error = Object.assign(new Error(code), { code, syscall: process.env.ERROR_SYSCALL });
       process.nextTick(() => server.emit('error', error));
     } else {
       server.address = () => ({ port });
-      process.nextTick(() => server.emit('listening'));
+      const ready = () => server.emit('listening');
+      if (bindOn) process.stdin.once(bindOn, ready);
+      else process.nextTick(ready);
     }
   };
   return {
     server,
-    startEngine() { console.log('engine'); return false; },
-    startSetup() { console.log('setup'); },
+    startEngine() { trace('engine'); return false; },
+    startSetup() { trace('setup'); },
     async close() {
+      if (bindOn || process.env.STALL_CLOSE) trace('closing');
       if (process.env.STALL_CLOSE) {
-        console.log('closing');
         // Like an open connection, keep the event loop alive while close waits.
         await new Promise(resolve => setTimeout(resolve, 60000));
       }

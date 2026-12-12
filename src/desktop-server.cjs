@@ -1,5 +1,6 @@
 'use strict';
 
+const { writeSync } = require('node:fs');
 const { constants } = require('node:os');
 const path = require('node:path');
 
@@ -48,7 +49,7 @@ app.server.on('error', error => {
     // Send the attempted ports to the launcher even when stderr has no log.
     // Flush before exit, but keep the exit status if the launcher has gone away.
     try {
-      require('node:fs').writeSync(1, `OPENGO_PORTS_BUSY ${preferredPort} ${port}\n`);
+      writeSync(1, `OPENGO_PORTS_BUSY ${preferredPort} ${port}\n`);
     } catch {}
     process.exit(constants.errno.EADDRINUSE);
   }
@@ -68,7 +69,14 @@ process.stdin.once('end', shutdown);
 process.stdin.resume();
 
 app.server.listen(port, '127.0.0.1', () => {
+  if (stopping) return;
   const actualPort = app.server.address().port;
-  console.log('OPENGO_READY http://127.0.0.1:' + actualPort + '/');
+  // A broken readiness pipe can be visible before stdin EOF. console.log
+  // hides that failure and would start KataGo after the launcher is gone.
+  try {
+    writeSync(1, `OPENGO_READY http://127.0.0.1:${actualPort}/\n`);
+  } catch {
+    return shutdown();
+  }
   if (!app.startEngine()) app.startSetup();
 });
