@@ -49,6 +49,17 @@ test('the launcher handles failures, reveals the log, and offers About, Retry, O
     source, '-o', executable,
   ], { env, stdio: 'pipe' });
 
+  await t.test('only a valid local server root opens the browser and enables Copy Address', () => {
+    const output = execFileSync(executable, ['--ready-address'], {
+      cwd: dir, env, encoding: 'utf8', timeout: 5000,
+    });
+    assert.deepEqual(output.trim().split('\n'), [
+      'http://127.0.0.1:65535/',
+      'clear clipboard',
+      'copy http://127.0.0.1:65535/',
+    ]);
+  });
+
   function startupFixture(t) {
     const cwd = testDirectory(t);
     const helpers = join(cwd, 'Contents/Helpers');

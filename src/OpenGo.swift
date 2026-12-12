@@ -220,9 +220,11 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             let line = String(startupOutput[..<end])
             startupOutput.removeSubrange(...end)
             let prefix = "OPENGO_READY "
+            // Only the bound server root can complete startup. Port zero is a listen request.
             if address == nil, line.hasPrefix(prefix), process.isRunning,
                 let url = URL(string: String(line.dropFirst(prefix.count))),
-                url.scheme == "http", url.host == "127.0.0.1", url.port != nil {
+                let port = url.port, (1...65535).contains(port),
+                line == "\(prefix)http://127.0.0.1:\(port)/" {
                 address = url
                 showOpenGo()
             } else {

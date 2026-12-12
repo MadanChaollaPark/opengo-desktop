@@ -276,6 +276,25 @@ extension Launcher {
         return child
     }
 
+    func checkReadyAddress() throws {
+        let child = try startSilentServer()
+        defer {
+            clearServer()
+            child.waitUntilExit()
+        }
+        // A malformed announcement must not claim the browser or Copy Address.
+        for endpoint in [
+            "http://127.0.0.1:0/", "http://127.0.0.1:65536/",
+            "http://127.0.0.1:17471/extra", "http://127.0.0.1:17471/?debug",
+            "https://127.0.0.1:17471/", "http://127.0.0.2:17471/",
+        ] {
+            receive(Data("OPENGO_READY \(endpoint)\n".utf8), from: child)
+            copyAddress()
+        }
+        receive(Data("OPENGO_READY http://127.0.0.1:65535/\n".utf8), from: child)
+        copyAddress()
+    }
+
     func checkRetry() throws {
         let menu = makeMenu().items.first!.submenu!
         let copy = menu.item(withTitle: "Copy Address")!
@@ -301,6 +320,7 @@ extension Launcher {
 
         // Drive the deadline directly so a silent launch doesn't cost the test 30 seconds.
         let silent = try startSilentServer()
+        receive(Data("OPENGO_READY http://127.0.0.1:0/\n".utf8), from: silent)
         startupDeadlineReached(silent)
         precondition(startupTimedOut)
         receive(stale, from: silent)
@@ -360,6 +380,11 @@ extension Launcher {
         NSAlert.response = .alertFirstButtonReturn
         serverExited(current)
     }
+}
+
+if CommandLine.arguments.contains("--ready-address") {
+    try Launcher().checkReadyAddress()
+    exit(0)
 }
 
 if CommandLine.arguments.contains("--server-script-failure") {
