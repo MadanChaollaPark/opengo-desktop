@@ -17,6 +17,8 @@ The first launch tests OpenCL. Tuning can take several minutes. If the test fail
 3. Select **Review game**. The graph fills as results arrive. An estimate appears after four positions. **Review moves** filters the largest drops by player. KataGo evaluates both sides so each move has before and after values.
 4. To stop, choose **Cancel**. **Review remaining** reuses valid results that meet the selected visit budget. For a deeper pass after Quick, switch to Standard and choose **Review game**.
 
+During engine startup, **Queue review** saves your selection in the current tab. Keep the tab open. Analysis begins automatically when KataGo is ready. You can cancel while waiting. **Review in Studio** uses the same queue for imported records.
+
 The browser saves review progress every 12 positions and on cancellation. Return in the same browser at the same local address. If you are re-running a complete review, the previous complete record is retained until the new pass finishes. Save an SGF for a portable copy. Browser storage is separate for each local port.
 
 On first run OpenGo tests the packaged engine. The Mac build tries Metal with Core ML, then Metal alone, then the CPU. The Windows build tries OpenCL, then the CPU. Hover over the engine status to see the backend. If a setup fails, check custom paths in Settings and use the repair control. The engine profiles target boards up to 19×19.
@@ -33,7 +35,7 @@ Choose a server in **Online play**. Only OGS, Pandanet, KGS and PlayOK participa
 | Pandanet | Choose guest viewing or sign in. The native IGS connection uses plaintext and requires your explicit acknowledgement before password sign-in. | Open a completed game in Studio. |
 | KGS | Sign in with a KGS account, or open the linked browser client. | Choose review or SGF download after play. |
 | WBaduk | Use the installed WBaduk client. The public website currently uses HTTP. Use the installed client for authentication. | Drop NGF or SGF files into WBaduk. Check the board and komi before review. |
-| GoQuest | Use the official [iOS](https://apps.apple.com/us/app/goquest/id834841918) or [Android](https://play.google.com/store/apps/details?id=fm.wars.goquest) app. | Paste a public kifu.questgames.net game link, paste SGF text or open an SGF. If the link expired, use a saved record. For links missing komi, verify the editable default of 7. |
+| GoQuest | Use the official [iOS](https://apps.apple.com/us/app/goquest/id834841918) or [Android](https://play.google.com/store/apps/details?id=fm.wars.goquest) app. | Paste a share message or public kifu.questgames.net link, paste SGF text or open an SGF. If the link expired, use a saved record. For links missing komi, verify the editable default of 7. |
 | Dragon Go Server | Use a DGS handle for correspondence turns or visit DGS for challenges, handicap setup and scoring. | Open a public game number or DGS link. Review is available on finished records. |
 | PlayOK | Open the guest lobby or sign in, then select a table. | Review the finished game or save an SGF. |
 
