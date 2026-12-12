@@ -13,14 +13,14 @@ function testDirectory(t) {
   return dir;
 }
 
-function launch(t, env) {
+function launch(t, env, timeout = 5000) {
   const dir = testDirectory(t);
   const server = join(dir, 'opengo/app/server');
   mkdirSync(server, { recursive: true });
   copyFileSync(new URL('../src/desktop-server.cjs', import.meta.url), join(dir, 'desktop-server.cjs'));
   copyFileSync(new URL('./fixtures/port-server.cjs', import.meta.url), join(server, 'server.js'));
   const child = spawnSync(process.execPath, ['desktop-server.cjs'], {
-    cwd: dir, encoding: 'utf8', timeout: 5000,
+    cwd: dir, encoding: 'utf8', timeout, killSignal: 'SIGKILL',
     env: { HOME: dir, OPENGO_STATE_DIR: dir, OPENGO_KATAGO_EXECUTABLE: join(dir, 'unused'), ...env },
   });
   if (child.error) throw child.error;
@@ -65,6 +65,14 @@ test('the last fallback port announces readiness and starts setup once', t => {
     ...Array.from({ length: 10 }, (_, i) => 'bind 127.0.0.1 ' + (17471 + i)),
     'OPENGO_READY http://127.0.0.1:17480/', 'engine', 'setup',
   ]);
+});
+
+test('the server exits if cleanup stalls after the launcher disappears', t => {
+  // spawnSync closes stdin, just as the launcher disappearing would.
+  const child = launch(t, { STALL_CLOSE: '1' }, 12000);
+  assert.equal(child.status, 1, child.stderr);
+  assert.match(child.stdout, /^closing$/m);
+  assert.match(child.stderr, /shutdown timed out/i);
 });
 
 test('exhaustion reports the attempted range to the log and signals the launcher', t => {

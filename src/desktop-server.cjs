@@ -18,6 +18,11 @@ let stopping = false;
 function shutdown() {
   if (stopping) return;
   stopping = true;
+  // Match Launcher.stopServer's grace period even if the launcher itself crashed.
+  setTimeout(() => {
+    console.error('OpenGo local server shutdown timed out after 8 seconds.');
+    process.exit(1);
+  }, 8000).unref();
   app.close().then(() => process.exit(0), error => {
     console.error(error);
     process.exit(1);

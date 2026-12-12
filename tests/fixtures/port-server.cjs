@@ -21,6 +21,12 @@ exports.createServer = () => {
     server,
     startEngine() { console.log('engine'); return false; },
     startSetup() { console.log('setup'); },
-    async close() {},
+    async close() {
+      if (process.env.STALL_CLOSE) {
+        console.log('closing');
+        // Like an open connection, keep the event loop alive while close waits.
+        await new Promise(resolve => setTimeout(resolve, 60000));
+      }
+    },
   };
 };
