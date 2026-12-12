@@ -52,8 +52,25 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
     }
 
+    private var availableLog: URL? {
+        // Check the path again at click time. URL resource values can be cached.
+        guard let logURL,
+            let attributes = try? FileManager.default.attributesOfItem(atPath: logURL.path),
+            attributes[.type] as? FileAttributeType == .typeRegular else { return nil }
+        return logURL
+    }
+
+    @objc private func showServerLog() {
+        guard let log = availableLog else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([log])
+    }
+
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        menuItem.action != #selector(copyAddress) || liveAddress != nil
+        switch menuItem.action {
+        case #selector(copyAddress): return liveAddress != nil
+        case #selector(showServerLog): return availableLog != nil
+        default: return true
+        }
     }
 
     private func makeMenu() -> NSMenu {
@@ -70,6 +87,9 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let copy = NSMenuItem(title: "Copy Address", action: #selector(copyAddress), keyEquivalent: "")
         copy.target = self
         menu.addItem(copy)
+        let log = NSMenuItem(title: "Show Server Log in Finder", action: #selector(showServerLog), keyEquivalent: "")
+        log.target = self
+        menu.addItem(log)
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit OpenGo", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         app.submenu = menu

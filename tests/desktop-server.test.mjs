@@ -35,7 +35,7 @@ test('the launcher type-checks against macOS process and errno APIs', { skip: pr
   ], { env: { ...process.env, TMPDIR: dir, HOME: dir }, stdio: 'pipe' });
 });
 
-test('the launcher reports server exits, offers About and Retry, and opens or copies the live address', { skip: process.platform !== 'darwin' }, t => {
+test('the launcher handles failures, reveals the log, and offers About, Retry, Open and Copy Address', { skip: process.platform !== 'darwin' }, t => {
   const dir = testDirectory(t);
   const env = { ...process.env, TMPDIR: dir, HOME: dir, CFFIXED_USER_HOME: dir };
   // Compile the fixture in the same file for private access, removing only the app entry point.

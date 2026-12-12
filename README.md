@@ -14,6 +14,8 @@ To use a different browser, choose **OpenGo → Copy Address** and paste the add
 
 If the local server times out or quits unexpectedly, choose **Retry** in the alert to start it again. Choose **Cancel** to leave OpenGo idle and try later with **OpenGo → Open OpenGo**. Both options keep earlier failures in `server.log` until you quit and relaunch the app.
 
+Choose **OpenGo → Show Server Log in Finder** to locate `server.log`, even after you dismiss a startup error. The command is available while the current session’s log file exists.
+
 To check the running app’s version and build number, switch to OpenGo with **Command-Tab** and choose **OpenGo → About OpenGo**.
 
 The local test build is ad hoc signed. Developer ID signing and Apple notarization are needed for general distribution to other Macs.

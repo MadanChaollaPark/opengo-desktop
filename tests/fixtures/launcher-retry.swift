@@ -1,7 +1,11 @@
-// Record browser requests without contacting Launch Services.
+// Record browser and Finder requests without contacting Launch Services.
 struct NSWorkspace {
     static let shared = NSWorkspace()
     static var canOpen = true
+    static var selections: [[URL]] = []
+    func activateFileViewerSelecting(_ urls: [URL]) {
+        Self.selections.append(urls)
+    }
     func open(_ url: URL) -> Bool {
         print(url.absoluteString)
         return Self.canOpen
@@ -62,21 +66,39 @@ extension Launcher {
         Bundle.testRoot = root
         defer { Bundle.testRoot = nil }
 
+        let item = makeMenu().items.first!.submenu!.item(withTitle: "Show Server Log in Finder")!
+        precondition(item.target === self && item.action == #selector(showServerLog))
+        precondition(!validateMenuItem(item))
+        showServerLog()
         startServer() // No Contents/Helpers/node, so Process.run() throws.
         precondition(server == nil && logFile == nil)
         let log = support.appendingPathComponent("OpenGo Desktop/server.log")
         precondition(NSAlert.lastMessage.hasSuffix("\n\nLog: " + log.path))
         print(NSAlert.lastMessage.prefix { $0 != "\n" })
+        precondition(validateMenuItem(item))
+        showServerLog()
+        precondition(NSWorkspace.selections == [[log]])
     }
 
     func checkRetryLog() throws {
         let log = URL(fileURLWithPath: "server.log")
         try Data("previous session".utf8).write(to: log)
+        let item = makeMenu().items.first!.submenu!.item(withTitle: "Show Server Log in Finder")!
+        precondition(!validateMenuItem(item))
         for detail in ["first failure", "second failure", "server ready"] {
             try openLog(at: log)
+            precondition(validateMenuItem(item))
             try logFile?.write(contentsOf: Data(detail.utf8))
             clearServer()
         }
+        // A log can disappear between menu validation and the click.
+        NSWorkspace.selections = []
+        let moved = URL(fileURLWithPath: "moved.log")
+        try FileManager.default.moveItem(at: log, to: moved)
+        showServerLog()
+        precondition(!validateMenuItem(item) && NSWorkspace.selections.isEmpty)
+        try FileManager.default.moveItem(at: moved, to: log)
+        precondition(validateMenuItem(item))
     }
 
     func checkExitDiagnostics() throws {
