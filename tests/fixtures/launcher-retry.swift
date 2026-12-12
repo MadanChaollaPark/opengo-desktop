@@ -81,7 +81,11 @@ extension Launcher {
         guard let child = server else { preconditionFailure(NSAlert.lastMessage) }
         waitForExitHandling(child)
         precondition(child.terminationReason == .exit && child.terminationStatus == expectedStatus)
-        print(NSAlert.lastMessage.prefix { $0 != "\n" })
+        if availableLog == nil {
+            print(NSAlert.lastMessage)
+        } else {
+            print(NSAlert.lastMessage.prefix { $0 != "\n" })
+        }
     }
 
     func checkBlockedDataFolder() throws {

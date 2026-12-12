@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { constants } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -309,6 +309,31 @@ test('the launcher handles failures, reveals the log, and offers About, Retry, O
       OPENGO_DESKTOP_PORT: '17471', FREE_PORT: '17472', BIND_ERROR: 'EPERM', ERROR_SYSCALL: 'listen',
     });
     assert.match(message, /permission to listen on 127\.0\.0\.1.*Retry/);
+  });
+
+  await t.test('Retry identifies an unwritable data folder even when no log can be created', t => {
+    const { cwd, resources, server, launchFailure } = startupFixture(t);
+    const folder = join(cwd, 'Library/Application Support/OpenGo Desktop');
+    mkdirSync(folder, { recursive: true });
+    copyFileSync(new URL('../src/desktop-server.cjs', import.meta.url), join(resources, 'desktop-server.cjs'));
+    writeFileSync(join(server, 'server.js'), `
+      exports.createServer = () => {
+        require('node:fs').writeFileSync('startup-check', 'ok');
+        process.exit(0);
+      };
+    `);
+    chmodSync(folder, 0o555);
+    try {
+      const output = execFileSync(executable, ['--server-script-failure'], {
+        cwd, env: { ...env, TMPDIR: cwd, HOME: cwd, CFFIXED_USER_HOME: cwd }, encoding: 'utf8', timeout: 5000,
+      });
+      assert.match(output, /^alert \[Retry, Cancel\]\n.+status 1\..+write.+data folder.+permission.+Retry/);
+      assert.ok(output.endsWith('\n\n' + folder + '\n'), output);
+    } finally {
+      chmodSync(folder, 0o755);
+    }
+    assert.equal(launchFailure('--closed-output'), 'The local server exited with status 0.');
+    assert.equal(readFileSync(join(folder, 'startup-check'), 'utf8'), 'ok');
   });
 
   await t.test('Retry identifies a file blocking the data folder and succeeds after the user moves it', t => {

@@ -424,6 +424,11 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             message = "The local server exited with status \(process.terminationStatus)."
             if address == nil, let problem = serverScriptProblem(exitStatus: process.terminationStatus) {
                 message += " \(problem) Reinstall OpenGo from the disk image."
+            } else if address == nil, process.terminationStatus == 1, let support = process.currentDirectoryURL,
+                !FileManager.default.isWritableFile(atPath: support.path) {
+                // Check only after a failed start. A read-only folder may still support online play.
+                message += " OpenGo can’t write to its data folder. Check that the folder is available " +
+                    "and you have write permission, then choose Retry.\n\n\(support.path)"
             }
         }
         // Both streams can end mid-line. Separate stderr, buffered stdout and the failure message.
