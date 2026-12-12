@@ -342,13 +342,17 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
     }
 
+    private func closeLifetimePipe() {
+        try? lifetimePipe?.fileHandleForWriting.close()
+        lifetimePipe = nil
+    }
+
     private func clearServer() {
         readyPipe?.fileHandleForReading.readabilityHandler = nil
         try? readyPipe?.fileHandleForReading.close()
-        try? lifetimePipe?.fileHandleForWriting.close()
+        closeLifetimePipe()
         try? logFile?.close()
         readyPipe = nil
-        lifetimePipe = nil
         logFile = nil
         server = nil
         address = nil
@@ -377,6 +381,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     private func stopServer(_ server: Process) {
         server.terminate()
+        // The server also shuts down on stdin EOF, even if SIGTERM is ignored.
+        closeLifetimePipe()
         DispatchQueue.main.asyncAfter(deadline: .now() + 8) {
             if self.server === server && server.isRunning {
                 kill(server.processIdentifier, SIGKILL)

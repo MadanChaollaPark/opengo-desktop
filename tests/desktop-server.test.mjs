@@ -113,8 +113,25 @@ test('the launcher handles failures, reveals the log, and offers About, Retry, O
       assert.ok(log.endsWith(message + '\n'), log);
       return message;
     };
-    return { resources, server, launchFailure };
+    return { cwd, resources, server, launchFailure };
   }
+
+  await t.test('a timed-out server that ignores SIGTERM can clean up on stdin EOF before Retry', t => {
+    const { cwd, resources } = startupFixture(t);
+    writeFileSync(join(resources, 'desktop-server.cjs'), `
+      process.on('SIGTERM', () => {});
+      process.stdin.once('end', () => console.error('cleanup complete'));
+      process.stdin.resume();
+      process.stdout.write('starting');
+    `);
+    const output = execFileSync(executable, ['--timeout-shutdown'], {
+      cwd, env: { ...env, TMPDIR: cwd, HOME: cwd, CFFIXED_USER_HOME: cwd }, encoding: 'utf8', timeout: 12000,
+    });
+    assert.equal(output, 'alert [Retry, Cancel]\nexit 0\n');
+    const log = join(cwd, 'Library/Application Support/OpenGo Desktop/server.log');
+    assert.equal(readFileSync(log, 'utf8'),
+      'cleanup complete\n\nstarting\nThe local server did not respond within 30 seconds.\n');
+  });
 
   await t.test('the launcher distinguishes unavailable server scripts from other status 1 exits', t => {
     const { resources, server, launchFailure } = startupFixture(t);

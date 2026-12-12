@@ -382,6 +382,20 @@ extension Launcher {
         }
     }
 
+    func checkTimeoutShutdown() {
+        let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
+        Bundle.testRoot = root
+        startServer()
+        guard let child = server else { preconditionFailure(NSAlert.lastMessage) }
+        // The helper prints a partial line once its signal and stdin handlers are installed.
+        while startupOutput.isEmpty && child.isRunning {
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+        }
+        startupDeadlineReached(child)
+        waitForExitHandling(child)
+        print("exit \(child.terminationStatus)")
+    }
+
     func checkTimeoutDiagnostics() throws {
         try openLog(at: URL(fileURLWithPath: "timeout.log"))
         let input = Pipe()
@@ -581,6 +595,11 @@ extension Launcher {
 if CommandLine.arguments.contains("--late-diagnostic") {
     let launcher = Launcher()
     try launcher.checkLateDiagnostic()
+    exit(0)
+}
+
+if CommandLine.arguments.contains("--timeout-shutdown") {
+    Launcher().checkTimeoutShutdown()
     exit(0)
 }
 
