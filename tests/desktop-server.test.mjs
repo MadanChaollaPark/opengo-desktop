@@ -176,8 +176,8 @@ test('the launcher handles failures, reveals the log, and offers About, Retry, O
     ]);
   });
 
-  function startupFixture(t) {
-    const cwd = testDirectory(t);
+  function startupFixture(t, bundleName = '') {
+    const cwd = join(testDirectory(t), bundleName);
     const helpers = join(cwd, 'Contents/Helpers');
     const resources = join(cwd, 'Contents/Resources');
     const server = join(resources, 'opengo/app/server');
@@ -323,6 +323,41 @@ test('the launcher handles failures, reveals the log, and offers About, Retry, O
     // Valid code can also raise SyntaxError while loading data.
     writeFileSync(entry, "JSON.parse('{');");
     assert.equal(launchFailure(), 'The local server exited with status 1.');
+  });
+
+  await t.test('Retry identifies a syntax error in a bundled server dependency', t => {
+    const { cwd, resources, server, launchFailure } = startupFixture(t);
+    copyFileSync(new URL('../src/desktop-server.cjs', import.meta.url), join(resources, 'desktop-server.cjs'));
+    const entry = join(server, 'server.js');
+    mkdirSync(join(server, 'lib'));
+    const helper = join(server, 'lib/helper.js');
+    writeFileSync(entry, "require('./lib/helper');");
+    writeFileSync(helper, 'exports.start = () => {');
+    const message = launchFailure();
+    assert.match(message, /status 1\..+bundled server.+incomplete or incompatible.+Reinstall OpenGo/);
+    assert.doesNotMatch(message, /server\.js/);
+    const log = readFileSync(join(cwd, 'Library/Application Support/OpenGo Desktop/server.log'), 'utf8');
+    assert.match(log, /helper\.js:\d+/);
+    assert.match(log, /SyntaxError: Unexpected end of input/);
+
+    // Neither malformed runtime data nor a script outside the server directory warrants reinstalling.
+    writeFileSync(helper, "JSON.parse('{');");
+    assert.equal(launchFailure(), 'The local server exited with status 1.');
+    writeFileSync(join(server, '../server-other.js'), 'exports.start = () => {');
+    writeFileSync(entry, "require('../server-other');");
+    assert.equal(launchFailure(), 'The local server exited with status 1.');
+  });
+
+  await t.test('Retry distinguishes damaged server files even with line breaks in the app path', t => {
+    const { resources, server, launchFailure } = startupFixture(t, 'Local\nOpenGo\u2028Test.app');
+    copyFileSync(new URL('../src/desktop-server.cjs', import.meta.url), join(resources, 'desktop-server.cjs'));
+    const entry = join(server, 'server.js');
+    writeFileSync(entry, 'exports.createServer = () => {');
+    assert.match(launchFailure(), /server\.js.+incomplete or incompatible.+Reinstall OpenGo/);
+
+    writeFileSync(entry, "require('./helper.cjs');");
+    writeFileSync(join(server, 'helper.cjs'), 'exports.start = () => {');
+    assert.match(launchFailure(), /file required by the bundled server.+Reinstall OpenGo/);
   });
 
   await t.test('Retry identifies a nonempty server module missing its startup function', t => {

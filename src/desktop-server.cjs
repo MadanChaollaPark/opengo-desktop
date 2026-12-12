@@ -23,10 +23,16 @@ function loadServer() {
     return require(serverPath);
   } catch (error) {
     if (error?.code === 'MODULE_NOT_FOUND') reportFailure('OPENGO_MODULE_NOT_FOUND');
-    // Node prefixes a compile error with the source path and line. A runtime
-    // SyntaxError (such as invalid JSON) doesn't mean server.js is damaged.
-    if (error instanceof SyntaxError && typeof error.stack === 'string' && error.stack.startsWith(serverPath + ':')) {
-      reportFailure('OPENGO_INVALID_SERVER_MODULE');
+    // A compile error starts with the source path and line. Match the directory
+    // literally first because the app's installation path can contain line breaks.
+    const serverDir = path.dirname(serverPath) + path.sep;
+    if (error instanceof SyntaxError && typeof error.stack === 'string' && error.stack.startsWith(serverDir)) {
+      const source = error.stack.slice(serverDir.length).match(/^(.+\.c?js):\d+\n/)?.[1];
+      if (source === 'server.js') {
+        reportFailure('OPENGO_INVALID_SERVER_MODULE');
+      } else if (source) {
+        reportFailure('OPENGO_INVALID_SERVER_DEPENDENCY');
+      }
     }
     throw error;
   }
