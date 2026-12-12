@@ -298,6 +298,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         environment["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin"
         environment["OPENGO_STATE_DIR"] = support.path
         environment["OPENGO_KATAGO_EXECUTABLE"] = helpers.appendingPathComponent("katago").path
+        environment["OPENGO_KATAGO_FALLBACK"] = helpers.appendingPathComponent("katago-cpu").path
+        environment["OPENGO_KATAGO_MODEL"] = resources.appendingPathComponent("model.bin.gz").path
         process.environment = environment
 
         let ready = Pipe()

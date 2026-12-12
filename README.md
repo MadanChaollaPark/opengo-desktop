@@ -1,6 +1,25 @@
 # OpenGo Desktop
 
-An Apple Silicon macOS launcher and disk image for OpenGo. It starts the bundled local server and opens the familiar OpenGo interface in your default browser. From there, **Online play** opens Pandanet, Online Go Server, PlayOK, or KGS, and can launch Tygem's official web game room. The app bundles Node.js and KataGo. On first launch, the model downloads in the background and the app shows its progress while online play remains available.
+OpenGo Desktop runs on Windows x64 and Apple Silicon Macs. It opens the local Go board, SGF editor and KataGo game review in your browser. Node.js, the KataGo engine and its b18 neural network are included. Game review works offline. **Online play** connects to Pandanet, Online Go Server, PlayOK or KGS and can open the official Tygem web game room.
+
+## Windows 10 and 11
+
+1. Choose **Extract All** on `OpenGo-0.3.0-windows-x64.zip`. Keep the extracted folder together.
+2. Open **OpenGo.exe**. Leave its window open. **Open in browser** reopens the same local server. You can also copy its address.
+3. Choose **Quit** or close the launcher window to stop OpenGo and KataGo.
+
+The first launch tests OpenCL. Tuning can take several minutes. If the test fails, OpenGo tries Eigen on the CPU. The **Log folder** button opens `%LOCALAPPDATA%\OpenGo Desktop`. This portable test build is unsigned.
+
+## Review a game
+
+1. Open an SGF or choose **Review finished game in Studio** after an online game.
+2. Under **AI review → Depth**, **Standard** uses the number of visits in Settings (125 by default). Choose **Quick** to limit game review to 24 visits per position. Quick is less precise and leaves live analysis unchanged.
+3. Select **Review game**. The graph fills as results arrive. An estimate appears after four positions. **Review moves** filters the largest drops by player. KataGo evaluates both sides so each move has before and after values.
+4. To stop, choose **Cancel**. **Review remaining** reuses valid results that meet the selected visit budget. For a deeper pass after Quick, switch to Standard and choose **Review game**.
+
+The browser saves review progress every 12 positions and on cancellation. Return in the same browser at the same local address. If you are re-running a complete review, the previous complete record is retained until the new pass finishes. Save an SGF for a portable copy. Browser storage is separate for each local port.
+
+On first run OpenGo tests the packaged engine. The Mac build tries Metal with Core ML, then Metal alone, then the CPU. The Windows build tries OpenCL, then the CPU. Hover over the engine status to see the backend. If a setup fails, check custom paths in Settings and use the repair control. The engine profiles target boards up to 19×19.
 
 ## Find a game on Pandanet
 
@@ -8,9 +27,9 @@ In **Online play → Pandanet**, sign in and choose **Pandanet Automatch** to se
 
 On the Studio dashboard, **Automatch** searches across servers and stops the remaining searches when a game starts. The toolbar search times out after three minutes. For a longer Pandanet search, use **Find opponent → Start search**.
 
-## Install the local test build
+## Install on macOS
 
-Requirements are an Apple Silicon Mac with macOS 14 or later, a browser, and an internet connection for online play and the first KataGo model download.
+Requirements are an Apple Silicon Mac with macOS 14 or later, and a browser. Internet access is only needed for online features.
 
 1. Open the DMG and drag **OpenGo.app** into **Applications**.
 2. Double-click **OpenGo**. The launcher stays in the Dock and opens the web interface as soon as the local server is ready.
@@ -26,19 +45,38 @@ To check the running app’s version and build number, switch to OpenGo with **C
 
 The local test build is ad hoc signed. Developer ID signing and Apple notarization are needed for general distribution to other Macs.
 
-OpenGo normally serves on port 17471 over loopback. If that port is in use it tries ports 17472 through 17480. The model, settings, and startup log are stored in `~/Library/Application Support/OpenGo Desktop/`. If the model download fails, use **Install KataGo** in the browser to retry. Setup verifies the network checksum before installing it.
+Both launchers use loopback port 17471 and try up to 17480 when the preferred port is occupied. Mac settings, the analysis configuration and startup log are under `~/Library/Application Support/OpenGo Desktop/`. The bundled model is verified during setup. The new desktop engine profile leaves earlier `install.json` files intact.
 
-## Rebuild
+## Rebuild and test
 
-Run `./scripts/build-dmg.sh` on Apple Silicon with Xcode and CMake installed. The script checks the pinned download hashes, builds a native arm64 KataGo with the Eigen CPU backend, bundles the arm64 Node.js runtime, and verifies the application signature and disk image. The DMG and its checksum are in `dist/`.
+The full OpenGo Git history in `vendor/opengo.bundle` contains the exact server and web revision pinned in `vendor/opengo.commit`. The build scripts archive that revision. Both builds verify SHA-256 digests of downloaded dependencies. Outputs and their checksums are under `dist/`.
 
-`vendor/opengo.commit` pins the full OpenGo commit. The matching `vendor/opengo.bundle` contains its Git history so the build works from this repository alone. The packaging script archives the pinned server and web source into the app. Launch and packaging code live in this repository.
+- Run `./scripts/build-windows.sh` on macOS with Git, curl, shasum, tar, unzip and zip. It fetches a pinned LLVM-MinGW compiler for the native x64 launcher. On Linux, supply LLVM-MinGW on PATH.
+- Run `./scripts/build-dmg.sh` on Apple Silicon with Xcode, CMake and Ninja. It builds both engines and links the Metal backend against static Protobuf and Abseil libraries. Check `.build/metal-build.log` for build diagnostics.
+- Run `node --test tests/*.test.mjs` on the Mac build host for launcher and packaging tests.
 
-For a manual review check, open `tests/sample.sgf` in OpenGo and select **Review game** once KataGo is ready. The 16-move sample should fill the graph and show the biggest win-rate swings.
+On Windows, run this in PowerShell from the checkout, pointing to the extracted folder. The test starts a minimized launcher with a fresh profile, checks real analysis and closes the launcher. Omit `-LongGame` to run only the 16-move smoke test.
 
-To verify a fresh runtime using the app's own Node.js binary, run this from the repo after installing the DMG. The isolation option blocks access to Homebrew's standard prefixes and the test uses an empty application data directory.
+```powershell
+.\tests\verify-windows.ps1 -App C:\Games\OpenGo -LongGame
+```
+
+On Mac, test a mounted DMG without Homebrew access. The second command simulates an unavailable primary engine.
 
 ```sh
-"/Applications/OpenGo.app/Contents/Helpers/node" \
-  tests/verify-runtime.mjs "/Applications/OpenGo.app" --isolate-homebrew
+app=/Volumes/OpenGo/OpenGo.app
+"$app/Contents/Helpers/node" tests/verify-runtime.mjs "$app" --isolate-homebrew
+"$app/Contents/Helpers/node" tests/verify-runtime.mjs "$app" --isolate-homebrew --force-fallback
+```
+
+To benchmark a running build, pass its local URL with trailing slash, resources directory, SGF and visit count. The timer excludes startup. The runner checks that every requested turn produces one final result and reports visits, elapsed time and time to first result.
+
+```sh
+"$app/Contents/Helpers/node" tests/review-runner.mjs http://127.0.0.1:17471/ "$app/Contents/Resources" tests/long.sgf 125
+```
+
+To check the two packages against the Git bundle, run this on the Mac build host. It verifies the native executable formats, model hash, deployment targets, code signature and bundled server and browser files.
+
+```sh
+node tests/verify-packages.mjs /Volumes/OpenGo/OpenGo.app dist/OpenGo-0.3.0-windows-x64.zip
 ```

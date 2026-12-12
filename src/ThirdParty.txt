@@ -1,17 +1,16 @@
-OpenGo Desktop bundles the official Node.js v24.24.0 arm64 runtime and a
-KataGo v1.18.2 arm64 analysis build using Eigen 3.4.0 in MPL2-only mode.
-See the adjacent licenses and source addresses.
+OpenGo Desktop includes the official Node.js v24.24.0 runtime and a KataGo
+analysis engine. See adjacent license and notice files.
 
-Node.js
 https://nodejs.org/dist/v24.24.0/
-
-KataGo
-https://github.com/lightvector/KataGo/tree/fd0723fdbc0e9d82cf269c9630af8c27c57c07c4
-
-Eigen
+https://katagotraining.org/network_license/
 https://gitlab.com/libeigen/eigen/-/tree/3.4.0
 
-KataGo includes nlohmann/json under the MIT license (Copyright (c) 2013–2026
-Niels Lohmann). See https://github.com/nlohmann/json/blob/develop/LICENSE.MIT
-and the notice at the start of cpp/external/nlohmann_json/json.hpp in the
-pinned KataGo source.
+macOS arm64 builds use KataGo 1.18.2 with Metal and Eigen (MPL2 only),
+Protobuf 29.3 and Abseil 20240722.1.
+https://github.com/lightvector/KataGo/tree/fd0723fdbc0e9d82cf269c9630af8c27c57c07c4
+https://github.com/protocolbuffers/protobuf/tree/v29.3
+https://github.com/abseil/abseil-cpp/tree/20240722.1
+
+Windows x64 builds use the upstream KataGo 1.18.1 OpenCL and Eigen releases
+with the runtime DLLs provided by their distributor.
+https://github.com/lightvector/KataGo/releases/tag/v1.18.1

@@ -1,0 +1,233 @@
+// Windows desktop host. The local server owns the network and engine logic.
+#include <stdlib.h>
+#include <string.h>
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <shellapi.h>
+#include <shlobj.h>
+#include <strsafe.h>
+#include <stdio.h>
+#include <wchar.h>
+
+enum { OPEN = 101, LOG, QUIT, N = 4096 };
+static HWND mainWindow, statusLine, openButton;
+static HANDLE server, lifetime, output, job, logFile;
+static WCHAR stateDir[N], logPath[N], address[64];
+static ULONGLONG deadline;
+static BOOL testing;
+static const WCHAR className[] = L"OpenGoDesktopHost";
+
+static _Noreturn void fatal(LPCWSTR message) {
+    if (!testing) MessageBoxW(mainWindow, message, L"OpenGo", MB_OK | MB_ICONERROR);
+    ExitProcess(1); // The job's last handle closes with us.
+}
+
+static void join(WCHAR *dest, LPCWSTR folder, LPCWSTR file) {
+    if (FAILED(StringCchPrintfW(dest, N, L"%ls\\%ls", folder, file)))
+        fatal(L"Move the extracted OpenGo folder to a shorter path.");
+}
+
+static void setPath(LPCWSTR key, LPCWSTR folder, LPCWSTR file) {
+    WCHAR path[N];
+    join(path, folder, file);
+    if (!SetEnvironmentVariableW(key, path)) fatal(L"Could not configure the bundled engine.");
+}
+
+static void launch(void) {
+    WCHAR folder[N], node[N], script[N], command[2*N+16];
+    DWORD len = GetModuleFileNameW(NULL, folder, N);
+    if (!len || len >= N || !wcsrchr(folder, L'\\')) fatal(L"Could not find the OpenGo folder.");
+    *wcsrchr(folder, L'\\') = 0;
+    join(node, folder, L"runtime\\node.exe");
+    join(script, folder, L"resources\\desktop-server.cjs");
+    if (GetFileAttributesW(node) == INVALID_FILE_ATTRIBUTES || GetFileAttributesW(script) == INVALID_FILE_ATTRIBUTES)
+        fatal(L"OpenGo is missing files. Extract the entire ZIP before opening OpenGo.exe.");
+    StringCchPrintfW(command, ARRAYSIZE(command), L"\"%ls\" \"%ls\"", node, script);
+
+    if (testing) {
+        len = GetEnvironmentVariableW(L"OPENGO_TEST_STATE_DIR", stateDir, N);
+        if (!len || len >= N) fatal(L"No test directory.");
+    } else {
+        WCHAR local[MAX_PATH];
+        if (FAILED(SHGetFolderPathW(NULL, CSIDL_LOCAL_APPDATA, NULL, SHGFP_TYPE_CURRENT, local)))
+            fatal(L"Could not locate your local application data.");
+        join(stateDir, local, L"OpenGo Desktop");
+    }
+    if (!CreateDirectoryW(stateDir, NULL) && GetLastError() != ERROR_ALREADY_EXISTS)
+        fatal(L"Could not create the OpenGo data folder.");
+    if (!SetEnvironmentVariableW(L"OPENGO_STATE_DIR", stateDir)) fatal(L"Could not set the data folder.");
+    setPath(L"OPENGO_KATAGO_EXECUTABLE", folder, L"runtime\\opencl\\katago.exe");
+    setPath(L"OPENGO_KATAGO_FALLBACK", folder, L"runtime\\eigen\\katago.exe");
+    setPath(L"OPENGO_KATAGO_MODEL", folder, L"resources\\model.bin.gz");
+    SetEnvironmentVariableW(L"NODE_OPTIONS", NULL);
+    SetEnvironmentVariableW(L"NODE_PATH", NULL);
+
+    // Only the child pipe ends and stderr are inheritable. Close stdin to
+    // request graceful exit. The job also covers engine startup and crashes.
+    SECURITY_ATTRIBUTES sa = {sizeof(sa), NULL, TRUE};
+    HANDLE input, writer;
+    if (!CreatePipe(&input, &lifetime, &sa, 0) || !CreatePipe(&output, &writer, &sa, 0) ||
+        !SetHandleInformation(lifetime, HANDLE_FLAG_INHERIT, 0) ||
+        !SetHandleInformation(output, HANDLE_FLAG_INHERIT, 0)) fatal(L"Could not create the server pipes.");
+    join(logPath, stateDir, L"server.log");
+    logFile = CreateFileW(logPath, GENERIC_WRITE, FILE_SHARE_READ, &sa, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (logFile == INVALID_HANDLE_VALUE) fatal(L"Cannot open server.log. Close other copies of OpenGo and try again.");
+    job = CreateJobObjectW(NULL, NULL);
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits = {0};
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    if (!job || !SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits)))
+        fatal(L"Could not create the server process group.");
+    STARTUPINFOW startup = {0};
+    startup.cb = sizeof(startup);
+    startup.dwFlags = STARTF_USESTDHANDLES;
+    startup.hStdInput = input;
+    startup.hStdOutput = writer;
+    startup.hStdError = logFile;
+    PROCESS_INFORMATION child;
+    if (!CreateProcessW(node, command, NULL, NULL, TRUE, CREATE_NO_WINDOW | CREATE_SUSPENDED,
+                        NULL, stateDir, &startup, &child))
+        fatal(L"Could not start Node.js. Extract the complete Windows x64 package and try again.");
+    CloseHandle(input);
+    CloseHandle(writer);
+    server = child.hProcess;
+    if (!AssignProcessToJobObject(job, server) || ResumeThread(child.hThread) == (DWORD)-1) {
+        TerminateProcess(server, 1);
+        fatal(L"Could not start the local server process group.");
+    }
+    CloseHandle(child.hThread);
+    deadline = GetTickCount64() + 30000;
+}
+
+static void openBrowser(void) {
+    if (address[0] && (INT_PTR)ShellExecuteW(mainWindow, L"open", address, NULL, NULL, SW_SHOWNORMAL) <= 32)
+        MessageBoxW(mainWindow, L"Copy the address from OpenGo and paste it into a browser.",
+                    L"Could not open the browser", MB_OK | MB_ICONINFORMATION);
+}
+
+static void readOutput(void) {
+    static char line[256];
+    static size_t used;
+    DWORD available, count, written;
+    char buffer[4096];
+    while (PeekNamedPipe(output, NULL, 0, NULL, &available, NULL) && available &&
+           ReadFile(output, buffer, min(available, sizeof(buffer)), &count, NULL) && count) {
+        WriteFile(logFile, buffer, count, &written, NULL);
+        for (DWORD i = 0; i < count; ++i) {
+            if (buffer[i] != '\n') {
+                if (used < sizeof(line) - 1) line[used++] = buffer[i];
+                continue;
+            }
+            line[used] = 0;
+            const char prefix[] = "OPENGO_READY http://127.0.0.1:";
+            if (!address[0] && !strncmp(line, prefix, sizeof(prefix)-1)) {
+                char *start = line + sizeof(prefix)-1, *end;
+                unsigned long port = strtoul(start, &end, 10);
+                if (!port || port > 65535 || end-start > 5 || strcmp(end, "/")) {
+                    used = 0;
+                    continue;
+                }
+                StringCchPrintfW(address, ARRAYSIZE(address), L"http://127.0.0.1:%lu/", port);
+                SetWindowTextW(statusLine, address);
+                EnableWindow(openButton, TRUE);
+                if (!testing) openBrowser();
+            }
+            used = 0;
+        }
+    }
+}
+
+static LRESULT CALLBACK handleMessage(HWND window, UINT msg, WPARAM w, LPARAM l) {
+    switch (msg) {
+        case WM_TIMER:
+            readOutput();
+            if (WaitForSingleObject(server, 0) == WAIT_OBJECT_0 || (!address[0] && GetTickCount64() >= deadline)) {
+                readOutput();
+                if (WaitForSingleObject(server, 0) == WAIT_TIMEOUT) {
+                    if (address[0]) return 0;
+                    TerminateJobObject(job, 1);
+                    SetWindowTextW(statusLine, L"Startup timed out. Check the log.");
+                } else {
+                    SetWindowTextW(statusLine, L"Local server stopped. Check the log.");
+                }
+                KillTimer(window, 1);
+                address[0] = 0;
+                EnableWindow(openButton, FALSE);
+                if (testing) ExitProcess(1);
+            }
+            return 0;
+        case WM_COMMAND:
+            if (LOWORD(w) == OPEN) openBrowser();
+            else if (LOWORD(w) == LOG) ShellExecuteW(window, L"open", stateDir, NULL, NULL, SW_SHOWNORMAL);
+            else if (LOWORD(w) == QUIT) SendMessageW(window, WM_CLOSE, 0, 0);
+            return 0;
+        case WM_CLOSE:
+            KillTimer(window, 1);
+            ShowWindow(window, SW_HIDE);
+            CloseHandle(lifetime);
+            WaitForSingleObject(server, 9000);
+            CloseHandle(job);
+            CloseHandle(server);
+            CloseHandle(output);
+            CloseHandle(logFile);
+            DestroyWindow(window);
+            PostQuitMessage(0);
+            return 0;
+    }
+    return DefWindowProcW(window, msg, w, l);
+}
+
+static HWND control(LPCWSTR type, LPCWSTR label, DWORD style, int x, int y, int width, int id) {
+    HWND child = CreateWindowW(type, label, WS_CHILD | WS_VISIBLE | style, x, y, width, 30,
+                               mainWindow, (HMENU)(INT_PTR)id, GetModuleHandleW(NULL), NULL);
+    SendMessageW(child, WM_SETFONT, (WPARAM)GetStockObject(DEFAULT_GUI_FONT), TRUE);
+    return child;
+}
+
+int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR args, int show) {
+    (void)previous;
+    (void)args;
+    int argc = 0;
+    LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    testing = argv && argc == 2 && !wcscmp(argv[1], L"--test");
+    if (argv) LocalFree(argv);
+    if (!testing) {
+        HWND other = FindWindowW(className, L"OpenGo");
+        if (other) {
+            ShowWindow(other, SW_RESTORE);
+            SetForegroundWindow(other);
+            PostMessageW(other, WM_COMMAND, OPEN, 0);
+            return 0;
+        }
+    }
+    SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+    WNDCLASSW wc = {0};
+    wc.lpfnWndProc = handleMessage;
+    wc.hInstance = instance;
+    wc.hIcon = LoadIconW(instance, MAKEINTRESOURCEW(1));
+    wc.hCursor = LoadCursorW(NULL, IDC_ARROW);
+    wc.hbrBackground = (HBRUSH)(COLOR_BTNFACE+1);
+    wc.lpszClassName = testing ? L"OpenGoDesktopTest" : className;
+    if (!RegisterClassW(&wc)) fatal(L"Could not register the launcher.");
+    DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+    RECT r = {0, 0, 366, 139};
+    AdjustWindowRect(&r, style, FALSE);
+    mainWindow = CreateWindowW(wc.lpszClassName, L"OpenGo", style, CW_USEDEFAULT, CW_USEDEFAULT,
+                               r.right-r.left, r.bottom-r.top, NULL, NULL, instance, NULL);
+    if (!mainWindow) fatal(L"Could not open the launcher.");
+    control(L"STATIC", L"Keep this window open while playing or reviewing.", 0, 16, 15, 335, 0);
+    statusLine = control(L"EDIT", L"Starting OpenGo...", WS_TABSTOP | ES_READONLY | WS_BORDER, 16, 42, 334, 0);
+    openButton = control(L"BUTTON", L"Open in browser", WS_TABSTOP | WS_DISABLED | BS_DEFPUSHBUTTON, 16, 90, 134, OPEN);
+    control(L"BUTTON", L"Log folder", WS_TABSTOP, 158, 90, 100, LOG);
+    control(L"BUTTON", L"Quit", WS_TABSTOP, 266, 90, 84, QUIT);
+    ShowWindow(mainWindow, testing ? SW_SHOWMINNOACTIVE : show);
+    launch();
+    if (!SetTimer(mainWindow, 1, 200, NULL)) fatal(L"Could not monitor the local server.");
+    MSG msg;
+    while (GetMessageW(&msg, NULL, 0, 0) > 0) {
+        if (!IsDialogMessageW(mainWindow, &msg)) {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+    return 0;
+}

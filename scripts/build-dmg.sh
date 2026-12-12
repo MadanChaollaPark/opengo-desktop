@@ -1,19 +1,6 @@
 #!/bin/bash
 
-verified_archive() {
-    local name="$1" url="$2" checksum="$3" destination="$downloads/$1"
-    if [[ -f "$destination" ]]; then
-        if printf '%s  %s\n' "$checksum" "$destination" | shasum -a 256 --status -c -; then
-            return 0
-        fi
-        printf 'Cached %s failed SHA-256 verification. Downloading again.\n' "$name" >&2
-    fi
-
-    curl --fail --location --retry 2 --silent --show-error "$url" -o "$stage/$name" || return
-    printf '%s  %s\n' "$checksum" "$stage/$name" | shasum -a 256 -c - || return
-    mv "$stage/$name" "$destination" || return
-    printf '%s  %s\n' "$checksum" "$destination" | shasum -a 256 -c -
-}
+source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 
 # Allow the archive checks to run independently of packaging.
 if [[ "${BASH_SOURCE[0]}" != "$0" ]]; then return; fi
@@ -49,19 +36,6 @@ verified_archive "$katago_archive" "https://codeload.github.com/lightvector/Kata
 verified_archive "$eigen_archive" "https://gitlab.com/libeigen/eigen/-/archive/3.4.0/$eigen_archive" \
     8586084f71f9bde545ee7fa6d00288b264a2b7ac3607b974e54d13e7162c1c72
 
-extract_source() {
-    local name="$1" dest="$sources/$2"
-    local checksum
-    checksum="$(shasum -a 256 "$downloads/$name" | awk '{print $1}')"
-    if [[ ! -f "$dest/.archive-sha" ]] || [[ "$(cat "$dest/.archive-sha")" != "$checksum" ]]; then
-        local unpack="$stage/$2"
-        mkdir -p "$unpack"
-        tar -xzf "$downloads/$name" --strip-components=1 -C "$unpack"
-        printf '%s\n' "$checksum" > "$unpack/.archive-sha"
-        rm -rf "$dest"
-        mv "$unpack" "$dest"
-    fi
-}
 extract_source "$katago_archive" katago
 extract_source "$eigen_archive" eigen
 
@@ -75,6 +49,11 @@ cmake -S "$sources/katago/cpp" -B "$build/katago" \
 cmake --build "$build/katago" --parallel "${BUILD_JOBS:-7}" \
     > "$build/katago-build.log" 2>&1 || { tail -70 "$build/katago-build.log" >&2; exit 1; }
 
+source "$repo/scripts/build-metal.sh"
+trap 'tail -30 "$build/metal-build.log" >&2' ERR
+build_metal > "$build/metal-build.log" 2>&1
+trap - ERR
+
 app="$stage/image/OpenGo.app"
 contents="$app/Contents"
 resources="$contents/Resources"
@@ -82,34 +61,35 @@ helpers="$contents/Helpers"
 licenses="$resources/Licenses"
 mkdir -p "$contents/MacOS" "$helpers" "$licenses" "$resources/opengo"
 cp "$repo/src/Info.plist" "$contents/Info.plist"
-cp "$repo/src/desktop-server.cjs" "$resources/"
-cp "$repo/vendor/opengo.commit" "$resources/upstream.commit"
-
-git init --bare --quiet "$stage/source.git"
-git -C "$stage/source.git" fetch --quiet "$repo/vendor/opengo.bundle" 'refs/heads/*:refs/heads/*'
-[[ "$(git -C "$stage/source.git" rev-parse "$opengo_commit^{commit}")" == "$opengo_commit" ]]
-git -C "$stage/source.git" archive "$opengo_commit" app/server app/web | tar -xf - -C "$resources/opengo"
+bundle_resources "$sources/katago"
 
 tar -xzf "$downloads/$node_folder.tar.gz" -C "$stage" "$node_folder/bin/node" "$node_folder/LICENSE"
 install -m 755 "$stage/$node_folder/bin/node" "$helpers/node"
-install -m 755 "$build/katago/katago" "$helpers/katago"
+install -m 755 "$build/katago/katago" "$helpers/katago-cpu"
+install -m 755 "$build/metal/katago" "$helpers/katago"
+xcrun strip -x "$helpers/katago-cpu"
 xcrun strip -x "$helpers/katago"
 cp "$stage/$node_folder/LICENSE" "$licenses/Node.js.txt"
-cp "$sources/katago/LICENSE" "$licenses/KataGo.txt"
-cp "$sources/katago/cpp/external/tclap-1.2.5/COPYING" "$licenses/TCLAP.txt"
-cp "$sources/katago/cpp/external/filesystem-1.5.8/LICENSE" "$licenses/Filesystem.txt"
-cp "$sources/katago/cpp/external/half-2.2.0/LICENSE.txt" "$licenses/Half.txt"
-cp "$sources/eigen/COPYING.MPL2" "$licenses/Eigen-MPL2.txt"
-cp "$sources/eigen/COPYING.BSD" "$licenses/Eigen-BSD.txt"
-cp "$repo/src/ThirdParty.txt" "$licenses/ThirdParty.txt"
+cp "$sources/protobuf/LICENSE" "$licenses/Protobuf.txt"
+cp "$sources/protobuf/third_party/utf8_range/LICENSE" "$licenses/UTF8-Range.txt"
+cp "$sources/abseil/LICENSE" "$licenses/Abseil.txt"
+cp "$sources/katago/cpp/external/katagocoreml/LICENSE" "$licenses/KataGoCoreML.txt"
+cp "$sources/katago/cpp/external/katagocoreml/NOTICE" "$licenses/KataGoCoreML-Notice.txt"
 
 xcrun swiftc -parse-as-library -O -target "arm64-apple-macos$deployment" \
     "$repo/src/OpenGo.swift" -o "$contents/MacOS/OpenGo"
 xcrun swift "$repo/src/Icon.swift" "$stage/OpenGo.iconset"
 iconutil -c icns "$stage/OpenGo.iconset" -o "$resources/OpenGo.icns"
 
-for binary in "$helpers/node" "$helpers/katago" "$contents/MacOS/OpenGo"; do
+for binary in "$helpers/node" "$helpers/katago" "$helpers/katago-cpu" "$contents/MacOS/OpenGo"; do
     [[ "$(xcrun lipo -archs "$binary")" == arm64 ]]
+    # Swift's linker can otherwise default to the build host's macOS version.
+    if ! xcrun vtool -show-build "$binary" | awk -v target="$deployment" '
+        $1 == "minos" { seen = 1; if ($2 + 0 > target + 0) newer = 1 }
+        END { exit (!seen || newer) }'; then
+        echo "Invalid minimum macOS version in $binary (expected $deployment or earlier)." >&2
+        exit 1
+    fi
     if otool -L "$binary" | awk 'NR > 1 { print $1 }' | grep -vE '^(/usr/lib/|/System/Library/)' ; then
         echo "Unexpected non-system library in $binary" >&2
         exit 1
@@ -118,6 +98,7 @@ done
 
 codesign -f -s - "$helpers/node"
 codesign -f -s - "$helpers/katago"
+codesign -f -s - "$helpers/katago-cpu"
 codesign -f -s - "$app"
 codesign --verify --deep --strict "$app"
 

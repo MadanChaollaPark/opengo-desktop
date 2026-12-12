@@ -1,0 +1,23 @@
+1 ICON "OpenGo.ico"
+1 VERSIONINFO
+FILEVERSION 0,3,0,0
+PRODUCTVERSION 0,3,0,0
+FILEOS 0x40004
+FILETYPE 1
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", "OpenGo Desktop"
+            VALUE "FileVersion", "0.3.0"
+            VALUE "OriginalFilename", "OpenGo.exe"
+            VALUE "ProductName", "OpenGo"
+            VALUE "ProductVersion", "0.3.0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END

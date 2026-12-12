@@ -1,0 +1,18 @@
+OpenGo Desktop for 64-bit Windows 10 and 11
+
+Choose Extract All on the ZIP. Open the extracted OpenGo folder and double-click
+OpenGo.exe. Keep the window open while playing or reviewing. Quit stops the
+server and KataGo. You can move the complete folder while the app is closed.
+
+No installation, administrator access, Node.js download or model download is
+needed. First launch tests OpenCL and may take several minutes to tune your
+graphics card. If that fails, OpenGo tries the bundled CPU engine. A current
+graphics driver is recommended. Online play requires an internet connection.
+
+Open sample.sgf and choose Review game. Under AI review you can switch between
+Quick and Standard before starting a review. Standard uses your KataGo visits
+setting. Quick trades some accuracy for faster feedback.
+
+The Log folder button opens %LOCALAPPDATA%\OpenGo Desktop. Browser storage
+holds your open games. Export SGF files before changing browsers or computers.
+This is an unsigned test build.
