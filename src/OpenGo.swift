@@ -11,7 +11,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var address: URL?
     private var startupTimedOut = false
     private var quitting = false
-    private var logURL: URL?
+    private var currentLog: (url: URL, device: dev_t, inode: ino_t)?
     // Most recently used first, even across attempts that couldn't open either log.
     private var sessionLogs: [URL] = []
 
@@ -55,11 +55,12 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     private var availableLog: URL? {
-        // Check the path again at click time. URL resource values can be cached.
-        guard let logURL,
-            let attributes = try? FileManager.default.attributesOfItem(atPath: logURL.path),
-            attributes[.type] as? FileAttributeType == .typeRegular else { return nil }
-        return logURL
+        // A replacement can take the log's name even after the server exits.
+        var info = stat()
+        guard let log = currentLog, lstat(log.url.path, &info) == 0,
+            info.st_mode & S_IFMT == S_IFREG,
+            info.st_dev == log.device, info.st_ino == log.inode else { return nil }
+        return log.url
     }
 
     @objc private func showServerLog() {
@@ -114,7 +115,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             }
         }
         // Missing diagnostics shouldn't prevent a working server from starting.
-        logURL = nil
+        currentLog = nil
         logFile = nil
     }
 
@@ -137,7 +138,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             try file.truncate(atOffset: 0)
         }
         logFile = file
-        logURL = log
+        currentLog = (log, info.st_dev, info.st_ino)
         sessionLogs = [log] + sessionLogs.filter { $0 != log }
     }
 

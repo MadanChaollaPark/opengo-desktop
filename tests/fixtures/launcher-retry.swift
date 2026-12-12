@@ -145,10 +145,10 @@ extension Launcher {
         clearServer()
 
         // The fallback used on the first attempt now has another name too.
-        guard let firstLog = logURL else { preconditionFailure("Expected a fallback log") }
+        guard let firstLog = availableLog else { preconditionFailure("Expected a fallback log") }
         try files.linkItem(at: firstLog, to: root.appendingPathComponent("snapshot"))
         openServerLog(in: root)
-        precondition(logFile == nil && logURL == nil)
+        precondition(logFile == nil && currentLog == nil)
     }
 
     func checkBlockedLog() throws {
@@ -248,6 +248,35 @@ extension Launcher {
         precondition(validateMenuItem(item))
     }
 
+    func checkReplacedLog() throws {
+        let files = FileManager.default
+        let log = URL(fileURLWithPath: "server.log")
+        let moved = URL(fileURLWithPath: "moved.log")
+        try openLog(at: log)
+        let item = makeMenu().items.first!.submenu!.item(withTitle: "Show Server Log in Finder")!
+        precondition(validateMenuItem(item))
+
+        // Replace the file between menu validation and the click, while the server still writes.
+        try files.moveItem(at: log, to: moved)
+        try Data("unrelated".utf8).write(to: log)
+        try logFile?.write(contentsOf: Data("server detail".utf8))
+        showServerLog()
+        print("enabled \(validateMenuItem(item)), selections \(NSWorkspace.selections.count)")
+        clearServer()
+        showError("Server stopped")
+        print(NSAlert.lastMessage)
+
+        try files.moveItem(at: log, to: URL(fileURLWithPath: "replacement"))
+        // A symlink to the original still isn't the regular file Finder should select.
+        try files.createSymbolicLink(at: log, withDestinationURL: moved)
+        precondition(!validateMenuItem(item))
+        try files.removeItem(at: log)
+        try files.moveItem(at: moved, to: log)
+        precondition(validateMenuItem(item))
+        showServerLog()
+        precondition(NSWorkspace.selections.last == [log])
+    }
+
     func checkPartialDiagnostic() throws {
         try openLog(at: URL(fileURLWithPath: "partial.log"))
         let output = Pipe()
@@ -306,9 +335,7 @@ extension Launcher {
             ("quit", "kill -TERM $$"),
         ] {
             let log = URL(fileURLWithPath: "\(name).log")
-            try Data().write(to: log)
-            logFile = try FileHandle(forWritingTo: log)
-            logURL = log
+            try openLog(at: log)
             let child = Process()
             child.executableURL = URL(fileURLWithPath: "/bin/sh")
             child.arguments = ["-c", command]
@@ -467,6 +494,11 @@ extension Launcher {
 
 if CommandLine.arguments.contains("--timeout-diagnostics") {
     try Launcher().checkTimeoutDiagnostics()
+    exit(0)
+}
+
+if CommandLine.arguments.contains("--replaced-log") {
+    try Launcher().checkReplacedLog()
     exit(0)
 }
 

@@ -153,6 +153,16 @@ test('the launcher handles failures, reveals the log, and offers About, Retry, O
       [missing + '\n', blocked + '\n', ''].join('\n--- Restarting local server ---\n'));
   });
 
+  await t.test('Finder and alerts ignore a replacement file at the current log path', t => {
+    const cwd = testDirectory(t);
+    const output = execFileSync(executable, ['--replaced-log'], {
+      cwd, env: { ...env, TMPDIR: cwd, HOME: cwd, CFFIXED_USER_HOME: cwd }, encoding: 'utf8', timeout: 5000,
+    });
+    assert.equal(output, 'enabled false, selections 0\nalert []\nServer stopped\n');
+    assert.equal(readFileSync(join(cwd, 'replacement'), 'utf8'), 'unrelated');
+    assert.equal(readFileSync(join(cwd, 'server.log'), 'utf8'), 'server detail');
+  });
+
   await t.test('launch and retry never truncate or append to hard-linked files', t => {
     const cwd = testDirectory(t);
     execFileSync(executable, ['--linked-logs'], {
