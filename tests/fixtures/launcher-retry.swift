@@ -98,8 +98,11 @@ extension Launcher {
         let blocker = support.appendingPathComponent("OpenGo Desktop")
         let linked = CommandLine.arguments.contains("--linked-folder")
         let noSearch = CommandLine.arguments.contains("--no-search")
+        let readOnlyParent = CommandLine.arguments.contains("--read-only-parent")
         let target = root.appendingPathComponent("external")
-        if linked {
+        if readOnlyParent {
+            try files.setAttributes([.posixPermissions: 0o555], ofItemAtPath: support.path)
+        } else if linked {
             try files.createSymbolicLink(at: blocker, withDestinationURL: target)
         } else if noSearch {
             try files.createDirectory(at: blocker, withIntermediateDirectories: false)
@@ -117,7 +120,9 @@ extension Launcher {
             print(NSAlert.lastMessage)
             NSAlert.onPresentation = nil
             // Simulate the user restoring access before Retry.
-            if linked {
+            if readOnlyParent {
+                try! files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: support.path)
+            } else if linked {
                 try! files.createDirectory(at: target, withIntermediateDirectories: false)
             } else if noSearch {
                 try! files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: blocker.path)

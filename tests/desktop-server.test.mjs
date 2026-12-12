@@ -357,6 +357,17 @@ test('the launcher handles failures, reveals the log, and offers About, Retry, O
     assert.equal(readFileSync(join(folder, 'startup-check'), 'utf8'), 'ok');
   });
 
+  await t.test('Retry explains denied data folder creation and succeeds once Application Support is writable', t => {
+    const cwd = testDirectory(t);
+    const output = execFileSync(executable, ['--blocked-data-folder', '--read-only-parent'], {
+      cwd, env: { ...env, TMPDIR: cwd, HOME: cwd, CFFIXED_USER_HOME: cwd }, encoding: 'utf8', timeout: 5000,
+    });
+    const folder = join(cwd, 'Library/Application Support/OpenGo Desktop');
+    assert.match(output, /^alert \[Retry, Cancel\]\n.+create its data folder.+permission.+Application Support.+Retry/);
+    assert.ok(output.endsWith(folder + '\nretried\n'), output);
+    assert.equal(readFileSync(join(folder, 'server.log'), 'utf8'), '');
+  });
+
   await t.test('Retry identifies a data folder the server cannot enter and succeeds after access is restored', t => {
     const cwd = testDirectory(t);
     const output = execFileSync(executable, ['--blocked-data-folder', '--no-search'], {

@@ -248,6 +248,10 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                     default:
                         break
                     }
+                } else if server == nil, (error as? CocoaError)?.code == .fileWriteNoPermission {
+                    message = "OpenGo can’t create its data folder. " +
+                        "Check that you have permission to create folders in Application Support, " +
+                        "then choose Retry.\n\n\(support.path)"
                 } else if let helper = server?.executableURL, invalidExecutable(at: helper, error: error) {
                     message += " OpenGo’s bundled Node.js helper is missing or cannot run. " +
                         "Reinstall OpenGo from the disk image."
