@@ -1,4 +1,23 @@
 #!/bin/bash
+
+verified_archive() {
+    local name="$1" url="$2" checksum="$3" destination="$downloads/$1"
+    if [[ -f "$destination" ]]; then
+        if printf '%s  %s\n' "$checksum" "$destination" | shasum -a 256 --status -c -; then
+            return 0
+        fi
+        printf 'Cached %s failed SHA-256 verification. Downloading again.\n' "$name" >&2
+    fi
+
+    curl --fail --location --retry 2 --silent --show-error "$url" -o "$stage/$name" || return
+    printf '%s  %s\n' "$checksum" "$stage/$name" | shasum -a 256 -c - || return
+    mv "$stage/$name" "$destination" || return
+    printf '%s  %s\n' "$checksum" "$destination" | shasum -a 256 -c -
+}
+
+# Allow the archive checks to run independently of packaging.
+if [[ "${BASH_SOURCE[0]}" != "$0" ]]; then return; fi
+
 set -euo pipefail
 
 repo="$(cd "$(dirname "$0")/.." && pwd)"
@@ -22,16 +41,6 @@ command -v cmake >/dev/null
 mkdir -p "$downloads" "$sources" "$dist"
 stage="$(mktemp -d "$build/stage.XXXXXXXX")"
 trap 'rm -rf "$stage"' EXIT
-
-verified_archive() {
-    local name="$1" url="$2" checksum="$3" destination="$downloads/$1"
-    if [[ ! -f "$destination" ]]; then
-        curl --fail --location --retry 2 --silent --show-error "$url" -o "$stage/$name"
-        printf '%s  %s\n' "$checksum" "$stage/$name" | shasum -a 256 -c -
-        mv "$stage/$name" "$destination"
-    fi
-    printf '%s  %s\n' "$checksum" "$destination" | shasum -a 256 -c -
-}
 
 verified_archive "$node_folder.tar.gz" "https://nodejs.org/dist/$node_version/$node_folder.tar.gz" \
     a729e07b7a04780eaf657544ab0a6d6c25a64a06f835cbc4caf50d9fe4126e14
