@@ -18,6 +18,14 @@ Sign in on Tygem and choose Google on the official site, then Open game room
 in the same browser profile. Use an existing room tab if one is already open.
 Drop saved GIB or SGF files on the Tygem screen to review completed games.
 
+The Fox Weiqi and WBaduk buttons in the launcher let you select an already
+installed client. Check the application path before confirming. In Online
+play, load public Fox records, import WBaduk NGF files or paste a GoQuest
+link or SGF. Play GoQuest in the mobile app. The Dragon Go Server panel
+opens public games by number and supports signed-in correspondence turns.
+Use the official site for setup and scoring. Never retry an unconfirmed move
+without checking the game on the server.
+
 The Log folder button opens %LOCALAPPDATA%\OpenGo Desktop. Browser storage
 holds your open games. Export SGF files before changing browsers or computers.
 This is an unsigned test build.

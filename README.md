@@ -1,6 +1,6 @@
 # OpenGo Desktop
 
-OpenGo Desktop runs on Windows x64 and Apple Silicon Macs. It opens the local Go board, SGF editor and KataGo game review in your browser. Node.js, the KataGo engine and its b18 neural network are included. Game review works offline. **Online play** connects to Pandanet, Online Go Server, PlayOK or KGS and supports Tygem viewing and game record import.
+OpenGo Desktop runs on Windows x64 and Apple Silicon Macs. It opens the local Go board, SGF editor and KataGo game review in your browser. Node.js, the KataGo engine and its b18 neural network are included. Game review works offline. **Online play** connects to Pandanet, Online Go Server, PlayOK or KGS and supports DGS correspondence, Tygem viewing and game record import from Fox, WBaduk and GoQuest.
 
 ## Windows 10 and 11
 
@@ -20,6 +20,28 @@ The first launch tests OpenCL. Tuning can take several minutes. If the test fail
 The browser saves review progress every 12 positions and on cancellation. Return in the same browser at the same local address. If you are re-running a complete review, the previous complete record is retained until the new pass finishes. Save an SGF for a portable copy. Browser storage is separate for each local port.
 
 On first run OpenGo tests the packaged engine. The Mac build tries Metal with Core ML, then Metal alone, then the CPU. The Windows build tries OpenCL, then the CPU. Hover over the engine status to see the backend. If a setup fails, check custom paths in Settings and use the repair control. The engine profiles target boards up to 19×19.
+
+## Online play and game records
+
+Choose a server in **Online play**. Only OGS, Pandanet, KGS and PlayOK participate in the shared Automatch feature. Each external service controls its own accounts, availability and rules. Use AI review after the game ends.
+
+| Server | How to play | How to review |
+| --- | --- | --- |
+| Fox Weiqi | Use the [official client](https://www.foxwq.com/soft/foreign.html?lang=en). | Choose **Browse recent Fox games**, enter a public Fox share link or game ID, or open a local SGF. |
+| Tygem | Sign in on Tygem and open its game room. **Watch here** loads its guest lobby. | Drop a GIB or SGF into the Tygem panel. |
+| OGS | Sign in or watch as a guest inside Studio. | Open the finished game in Studio. |
+| Pandanet | Choose guest viewing or sign in. The native IGS connection uses plaintext and requires your explicit acknowledgement before password sign-in. | Open a completed game in Studio. |
+| KGS | Sign in with a KGS account, or open the linked browser client. | Choose review or SGF download after play. |
+| WBaduk | Use the installed WBaduk client. The public website currently uses HTTP. Use the installed client for authentication. | Drop NGF or SGF files into WBaduk. Check the board and komi before review. |
+| GoQuest | Use the official [iOS](https://apps.apple.com/us/app/goquest/id834841918) or [Android](https://play.google.com/store/apps/details?id=fm.wars.goquest) app. | Paste a public kifu.questgames.net game link, paste SGF text or open an SGF. If the link expired, use a saved record. For links missing komi, verify the editable default of 7. |
+| Dragon Go Server | Use a DGS handle for correspondence turns or visit DGS for challenges, handicap setup and scoring. | Open a public game number or DGS link. Review is available on finished records. |
+| PlayOK | Open the guest lobby or sign in, then select a table. | Review the finished game or save an SGF. |
+
+Fox, WBaduk and GoQuest accounts stay in their respective clients. On Windows, the launcher buttons open a local file picker for the Fox and WBaduk applications. Choose the installed executable and check the path before confirming. OpenGo does not install these third-party clients.
+
+The DGS integration uses the [Quick Suite](https://www.dragongoserver.net/faq.php?cat=215&read=t) over HTTPS. The session is held in memory. Use **Refresh** to check for turns. For an ordinary game where it is your turn, choose a point or enter a coordinate, check the confirmation and send the move. If the network fails during submission, verify the current game on DGS before retrying. Private notes and conditional moves are excluded from imported records.
+
+For local game files, choose multiple records to switch between them. **Save SGF** exports a portable copy. Keep the original files for information such as chat that may not convert. Public game links contact the named service. Local file review works offline.
 
 ## Tygem
 

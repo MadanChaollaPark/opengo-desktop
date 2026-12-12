@@ -51,7 +51,7 @@ unzip -p "$downloads/katago-eigen.zip" README.txt > "$licenses/KataGo-README.txt
     cd "$repo/src"
     x86_64-w64-mingw32-windres OpenGo.rc -O coff -o "$stage/icon.o"
     x86_64-w64-mingw32-clang -std=c11 -O2 -Wall -Wextra -Werror -municode -mwindows -s \
-        OpenGo.c "$stage/icon.o" -o "$app/OpenGo.exe" -luser32 -lshell32 -lgdi32
+        OpenGo.c "$stage/icon.o" -o "$app/OpenGo.exe" -luser32 -lshell32 -lgdi32 -lcomdlg32
 )
 cp "$repo/tests/sample.sgf" "$app/"
 cp "$repo/src/Windows.txt" "$app/README.txt"

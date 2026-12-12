@@ -4,12 +4,13 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <shellapi.h>
+#include <commdlg.h>
 #include <shlobj.h>
 #include <strsafe.h>
 #include <stdio.h>
 #include <wchar.h>
 
-enum { OPEN = 101, LOG, QUIT, N = 4096 };
+enum { OPEN = 101, LOG, QUIT, FOX, WBADUK, N = 4096 };
 static HWND mainWindow, statusLine, openButton;
 static HANDLE server, lifetime, output, job, logFile;
 static WCHAR stateDir[N], logPath[N], address[64];
@@ -136,6 +137,38 @@ static void readOutput(void) {
     }
 }
 
+// The browser never supplies a program path. The user chooses a local
+// installed client in the native dialog and confirms its full path.
+static void chooseClient(BOOL fox) {
+    WCHAR file[MAX_PATH] = {0}, folder[MAX_PATH] = {0};
+    OPENFILENAMEW chooser = {0};
+    chooser.lStructSize = sizeof(chooser);
+    chooser.hwndOwner = mainWindow;
+    chooser.lpstrFile = file;
+    chooser.nMaxFile = ARRAYSIZE(file);
+    chooser.lpstrFilter = L"Installed applications (*.exe)\0*.exe\0";
+    chooser.lpstrTitle = fox ? L"Choose your installed Fox Weiqi client" : L"Choose your installed WBaduk client";
+    if (SUCCEEDED(SHGetFolderPathW(NULL, CSIDL_PROGRAM_FILES, NULL, SHGFP_TYPE_CURRENT, folder)))
+        chooser.lpstrInitialDir = folder;
+    chooser.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_EXPLORER;
+    if (!GetOpenFileNameW(&chooser)) return;
+    const WCHAR *ext = wcsrchr(file, L'.');
+    if (!ext || _wcsicmp(ext, L".exe") || file[1] != L':' || GetDriveTypeW((WCHAR[]){file[0],L':',L'\\',0}) != DRIVE_FIXED) {
+        MessageBoxW(mainWindow, L"Choose the installed application on a local drive.", L"OpenGo", MB_OK);
+        return;
+    }
+    WCHAR message[MAX_PATH+100];
+    StringCchPrintfW(message, ARRAYSIZE(message), L"Open the installed %ls application?\n\n%ls",
+                     fox ? L"Fox Weiqi" : L"WBaduk", file);
+    if (MessageBoxW(mainWindow, message, L"OpenGo", MB_OKCANCEL | MB_DEFBUTTON2 | MB_ICONQUESTION) != IDOK) return;
+    StringCchCopyW(folder, ARRAYSIZE(folder), file);
+    WCHAR *slash = wcsrchr(folder, L'\\');
+    if (!slash) return;
+    *slash = 0;
+    if ((INT_PTR)ShellExecuteW(mainWindow, L"open", file, NULL, folder, SW_SHOWNORMAL) <= 32)
+        MessageBoxW(mainWindow, L"Could not start that application. Try the Start menu.", L"OpenGo", MB_OK | MB_ICONERROR);
+}
+
 static LRESULT CALLBACK handleMessage(HWND window, UINT msg, WPARAM w, LPARAM l) {
     switch (msg) {
         case WM_TIMER:
@@ -158,6 +191,7 @@ static LRESULT CALLBACK handleMessage(HWND window, UINT msg, WPARAM w, LPARAM l)
         case WM_COMMAND:
             if (LOWORD(w) == OPEN) openBrowser();
             else if (LOWORD(w) == LOG) ShellExecuteW(window, L"open", stateDir, NULL, NULL, SW_SHOWNORMAL);
+            else if (!testing && (LOWORD(w) == FOX || LOWORD(w) == WBADUK)) chooseClient(LOWORD(w) == FOX);
             else if (LOWORD(w) == QUIT) SendMessageW(window, WM_CLOSE, 0, 0);
             return 0;
         case WM_CLOSE:
@@ -209,7 +243,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR args, int show
     wc.lpszClassName = testing ? L"OpenGoDesktopTest" : className;
     if (!RegisterClassW(&wc)) fatal(L"Could not register the launcher.");
     DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
-    RECT r = {0, 0, 366, 139};
+    RECT r = {0, 0, 366, 180};
     AdjustWindowRect(&r, style, FALSE);
     mainWindow = CreateWindowW(wc.lpszClassName, L"OpenGo", style, CW_USEDEFAULT, CW_USEDEFAULT,
                                r.right-r.left, r.bottom-r.top, NULL, NULL, instance, NULL);
@@ -219,6 +253,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR args, int show
     openButton = control(L"BUTTON", L"Open in browser", WS_TABSTOP | WS_DISABLED | BS_DEFPUSHBUTTON, 16, 90, 134, OPEN);
     control(L"BUTTON", L"Log folder", WS_TABSTOP, 158, 90, 100, LOG);
     control(L"BUTTON", L"Quit", WS_TABSTOP, 266, 90, 84, QUIT);
+    control(L"STATIC", L"Installed clients", 0, 16, 140, 110, 0);
+    control(L"BUTTON", L"Fox Weiqi...", WS_TABSTOP, 133, 130, 105, FOX);
+    control(L"BUTTON", L"WBaduk...", WS_TABSTOP, 245, 130, 105, WBADUK);
     ShowWindow(mainWindow, testing ? SW_SHOWMINNOACTIVE : show);
     launch();
     if (!SetTimer(mainWindow, 1, 200, NULL)) fatal(L"Could not monitor the local server.");
