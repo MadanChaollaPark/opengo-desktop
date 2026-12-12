@@ -37,7 +37,7 @@ test('the launcher type-checks against macOS process and errno APIs', { skip: pr
 
 test('the launcher reports server exits, offers About and Retry, and opens or copies the live address', { skip: process.platform !== 'darwin' }, t => {
   const dir = testDirectory(t);
-  const env = { ...process.env, TMPDIR: dir, HOME: dir };
+  const env = { ...process.env, TMPDIR: dir, HOME: dir, CFFIXED_USER_HOME: dir };
   // Compile the fixture in the same file for private access, removing only the app entry point.
   const launcher = readFileSync(new URL('../src/OpenGo.swift', import.meta.url), 'utf8');
   const fixture = readFileSync(new URL('./fixtures/launcher-retry.swift', import.meta.url), 'utf8');
@@ -49,8 +49,12 @@ test('the launcher reports server exits, offers About and Retry, and opens or co
     source, '-o', executable,
   ], { env, stdio: 'pipe' });
   const output = execFileSync(executable, { cwd: dir, env, encoding: 'utf8', timeout: 5000 });
-  const [aboutAction, ...events] = output.trim().split('\n');
+  const [aboutAction, launchAlert, launchError, ...events] = output.trim().split('\n');
   assert.equal(aboutAction, 'orderFrontStandardAboutPanel:');
+  assert.equal(launchAlert, 'alert []');
+  assert.match(launchError, /^The local server could not start\. .+/);
+  assert.equal(readFileSync(join(dir, 'Library/Application Support/OpenGo Desktop/server.log'), 'utf8'),
+    launchError + '\n');
   const exit = 'The local server exited with status 15.';
   const signal = 'The local server was stopped by signal 15.';
   assert.deepEqual(events, [

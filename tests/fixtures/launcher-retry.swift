@@ -42,17 +42,33 @@ final class NSAlert {
     }
 }
 
-// Stop a real retry at resource lookup, before it can touch Application Support.
+// Normally stop at resource lookup. The launch failure test supplies an empty bundle.
 struct Bundle {
     static let main = Bundle()
+    static var testRoot: URL?
     var resourceURL: URL? {
+        if let root = Self.testRoot { return root.appendingPathComponent("Contents/Resources") }
         print("retry")
         return nil
     }
-    var bundleURL: URL { fatalError("unexpected helper lookup") }
+    var bundleURL: URL { Self.testRoot! }
 }
 
 extension Launcher {
+    func checkLaunchFailure() {
+        let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        precondition(support.path == root.appendingPathComponent("Library/Application Support").path)
+        Bundle.testRoot = root
+        defer { Bundle.testRoot = nil }
+
+        startServer() // No Contents/Helpers/node, so Process.run() throws.
+        precondition(server == nil && logFile == nil)
+        let log = support.appendingPathComponent("OpenGo Desktop/server.log")
+        precondition(NSAlert.lastMessage.hasSuffix("\n\nLog: " + log.path))
+        print(NSAlert.lastMessage.prefix { $0 != "\n" })
+    }
+
     func checkRetryLog() throws {
         let log = URL(fileURLWithPath: "server.log")
         try Data("previous session".utf8).write(to: log)
@@ -178,6 +194,7 @@ extension Launcher {
 
 let launcher = Launcher()
 print(launcher.aboutAction())
+Launcher().checkLaunchFailure()
 try Launcher().checkRetryLog()
 let diagnostics = Launcher()
 try diagnostics.checkExitDiagnostics()

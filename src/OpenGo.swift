@@ -125,8 +125,10 @@ final class Launcher: NSObject, NSApplicationDelegate {
                 if let process { self?.startupDeadlineReached(process) }
             }
         } catch {
+            let message = "The local server could not start. \(error.localizedDescription)"
+            try? logFile?.write(contentsOf: Data((message + "\n").utf8))
             clearServer()
-            showError("The local server could not start. \(error.localizedDescription)")
+            showError(message)
         }
     }
 
