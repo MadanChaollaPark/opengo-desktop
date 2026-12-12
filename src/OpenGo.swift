@@ -272,8 +272,9 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                     "Reinstall OpenGo from the disk image."
             }
         }
-        // The child may have left stderr empty or stopped mid-line.
-        try? logFile?.write(contentsOf: Data("\n\(message)\n".utf8))
+        // Both streams can end mid-line. Separate stderr, buffered stdout and the failure message.
+        let pending = startupOutput.isEmpty ? "" : String(decoding: startupOutput, as: UTF8.self) + "\n"
+        try? logFile?.write(contentsOf: Data("\n\(pending)\(message)\n".utf8))
         clearServer()
         if showError(message, actionTitle: "Retry") && server == nil {
             showOpenGo()

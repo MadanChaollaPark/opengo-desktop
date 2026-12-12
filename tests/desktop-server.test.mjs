@@ -49,6 +49,13 @@ test('the launcher handles failures, reveals the log, and offers About, Retry, O
     source, '-o', executable,
   ], { env, stdio: 'pipe' });
 
+  await t.test('a failed server keeps its unterminated stdout diagnostic separate from stderr and the exit status', () => {
+    const output = execFileSync(executable, ['--partial-diagnostic'], { cwd: dir, env, encoding: 'utf8', timeout: 5000 });
+    assert.equal(output, 'alert [Retry, Cancel]\n');
+    assert.equal(readFileSync(join(dir, 'partial.log'), 'utf8'),
+      'stderr detail\nLoading…\nThe local server exited with status 7.\n');
+  });
+
   await t.test('a split CRLF diagnostic does not hide an LF or CRLF readiness line', () => {
     for (const args of [['--ready-lines'], ['--ready-lines', '--crlf']]) {
       const output = execFileSync(executable, args, { cwd: dir, env, encoding: 'utf8', timeout: 5000 });

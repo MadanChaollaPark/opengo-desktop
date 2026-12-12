@@ -231,6 +231,25 @@ extension Launcher {
         precondition(validateMenuItem(item))
     }
 
+    func checkPartialDiagnostic() throws {
+        try openLog(at: URL(fileURLWithPath: "partial.log"))
+        let output = Pipe()
+        let child = Process()
+        child.executableURL = URL(fileURLWithPath: "/bin/sh")
+        child.arguments = ["-c", "printf 'stderr detail' >&2; printf 'Loading…'; exit 7"]
+        child.environment = [:]
+        child.standardError = logFile
+        child.standardOutput = output
+        server = child
+        try child.run()
+        // Deliver stdout before the exit callback, without relying on queue timing.
+        let detail = try output.fileHandleForReading.readToEnd()!
+        receive(detail.dropLast(), from: child)
+        receive(detail.suffix(1), from: child)
+        child.waitUntilExit()
+        serverExited(child)
+    }
+
     func checkExitDiagnostics() throws {
         // A normal exit and a signal can have the same terminationStatus.
         for (name, command) in [
@@ -396,6 +415,11 @@ extension Launcher {
         NSAlert.response = .alertFirstButtonReturn
         serverExited(current)
     }
+}
+
+if CommandLine.arguments.contains("--partial-diagnostic") {
+    try Launcher().checkPartialDiagnostic()
+    exit(0)
 }
 
 if CommandLine.arguments.contains("--ready-lines") {
