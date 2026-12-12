@@ -26,8 +26,11 @@ struct NSPasteboard {
 // Exercise the launcher's modal choices without displaying UI.
 struct TestApplication {
     var mainMenu: NSMenu?
+    var quitReplies = 0
     func activate(ignoringOtherApps: Bool) {}
-    func reply(toApplicationShouldTerminate: Bool) {}
+    mutating func reply(toApplicationShouldTerminate allow: Bool) {
+        if allow { quitReplies += 1 }
+    }
 }
 var NSApp = TestApplication()
 
@@ -427,6 +430,7 @@ extension Launcher {
         // Deliver termination between queued stdout reads, in the middle of the ellipsis.
         let split = Data("Loading…".utf8).count - 1
         receive(data.prefix(split), from: child)
+        quitting = CommandLine.arguments.contains("--quit")
         serverExited(child)
         receive(data.dropFirst(split), from: child)
         if CommandLine.arguments.contains("--hold-output") {
@@ -436,6 +440,7 @@ extension Launcher {
             receive(Data(), from: child)
             precondition(server == nil)
         }
+        if quitting { print("quit replies \(NSApp.quitReplies)") }
     }
 
     func checkTimeoutShutdown() {
@@ -452,8 +457,8 @@ extension Launcher {
         print("exit \(child.terminationStatus)")
     }
 
-    func checkTimeoutDiagnostics() throws {
-        try openLog(at: URL(fileURLWithPath: "timeout.log"))
+    func checkShutdownDiagnostics(quit: Bool) throws {
+        try openLog(at: URL(fileURLWithPath: quit ? "quit.log" : "timeout.log"))
         let input = Pipe()
         let output = Pipe()
         let child = Process()
@@ -471,12 +476,17 @@ extension Launcher {
         server = child
         try child.run()
         let data = try output.fileHandleForReading.readToEnd()!
-        // The deadline can run between two queued reads, even mid-character.
+        // Quit or the deadline can run between two queued reads, even mid-character.
         let split = Data("Loading…".utf8).count - 1
         receive(data.prefix(split), from: child)
-        stopUnreadyServer(child, reason: .timeout)
+        if quit {
+            quitting = true
+            stopServer(child)
+        } else {
+            stopUnreadyServer(child, reason: .timeout)
+        }
         receive(data.dropFirst(split), from: child)
-        precondition(startupFailure == .timeout && child.isRunning && address == nil)
+        precondition(startupFailure == (quit ? nil : .timeout) && child.isRunning && address == nil)
         copyAddress()
         try input.fileHandleForWriting.close()
         child.waitUntilExit()
@@ -706,8 +716,8 @@ if CommandLine.arguments.contains("--timeout-shutdown") {
     exit(0)
 }
 
-if CommandLine.arguments.contains("--timeout-diagnostics") {
-    try Launcher().checkTimeoutDiagnostics()
+if CommandLine.arguments.contains("--timeout-diagnostics") || CommandLine.arguments.contains("--quit-diagnostics") {
+    try Launcher().checkShutdownDiagnostics(quit: CommandLine.arguments.contains("--quit-diagnostics"))
     exit(0)
 }
 

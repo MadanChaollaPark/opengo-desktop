@@ -276,13 +276,13 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     private func receive(_ data: Data, from process: Process) {
         // Reads queued before clearServer() can arrive after a retry.
-        guard !quitting, server === process else { return }
+        guard server === process else { return }
         if data.isEmpty {
             // EOF follows all queued reads, but can arrive on either side of termination.
             readyPipe = nil
             if !process.isRunning {
                 serverExited(process)
-            } else if address == nil && startupFailure == nil {
+            } else if !quitting && address == nil && startupFailure == nil {
                 // No readiness line can follow EOF. Give a child that's already exiting
                 // time to report its own failure (such as exhausted fallback ports).
                 DispatchQueue.main.asyncAfter(deadline: .now() + Self.exitGrace) { [weak self, weak process] in
@@ -317,15 +317,15 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             let line = String(decoding: startupOutput, as: UTF8.self)
             startupOutput = Data()
             let prefix = "OPENGO_READY "
-            // After the deadline, keep logging diagnostics but never open the stopping server.
+            // During shutdown, keep logging diagnostics without acting on control lines.
             // Only the bound server root can complete startup. Port zero is a listen request.
-            if startupFailure == nil, address == nil, line.hasPrefix(prefix), process.isRunning,
+            if !quitting, startupFailure == nil, address == nil, line.hasPrefix(prefix), process.isRunning,
                 let url = URL(string: String(line.dropFirst(prefix.count))),
                 let port = url.port, (1...65535).contains(port),
                 line == "\(prefix)http://127.0.0.1:\(port)/" {
                 address = url
                 openBrowser = true
-            } else if address == nil, let ports = reportedBusyPorts(line) {
+            } else if !quitting, address == nil, let ports = reportedBusyPorts(line) {
                 // The child may already have exited by the time its last line arrives.
                 busyPorts = ports
             } else {
@@ -382,17 +382,17 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     private func serverExited(_ process: Process, waitForOutput: Bool = true) {
         guard server === process else { return }
-        if quitting {
-            clearServer()
-            NSApp.reply(toApplicationShouldTerminate: true)
-            return
-        }
         if waitForOutput && readyPipe != nil {
             // Allow final stdout to reach receive(), even if termination arrived first.
-            // A descendant holding the pipe open must not block Retry indefinitely.
+            // A descendant holding the pipe open must not block Quit or Retry indefinitely.
             DispatchQueue.main.asyncAfter(deadline: .now() + Self.exitGrace) { [weak self, weak process] in
                 if let process { self?.serverExited(process, waitForOutput: false) }
             }
+            return
+        }
+        if quitting {
+            clearServer()
+            NSApp.reply(toApplicationShouldTerminate: true)
             return
         }
         var message: String
@@ -442,7 +442,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         readyPipe?.fileHandleForReading.readabilityHandler = nil
         try? readyPipe?.fileHandleForReading.close()
         closeLifetimePipe()
-        if streamingDiagnostic && !startupOutput.isEmpty { writeDiagnostic(startupOutput) }
+        if !startupOutput.isEmpty { writeDiagnostic(startupOutput) }
         try? logFile?.close()
         readyPipe = nil
         logFile = nil

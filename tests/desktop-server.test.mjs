@@ -59,6 +59,15 @@ test('the launcher handles failures, reveals the log, and offers About, Retry, O
       assert.equal(readFileSync(join(cwd, 'late.log'), 'utf8'),
         'Loading…\n\nLast detail\nThe local server exited with status 7.\n');
     });
+
+    await t.test(`Quit logs queued stdout and replies once ${scenario}`, t => {
+      const cwd = testDirectory(t);
+      const args = ['--late-diagnostic', '--quit'];
+      if (heldOpen) args.push('--hold-output');
+      const output = execFileSync(executable, args, { cwd, env, encoding: 'utf8', timeout: 5000 });
+      assert.equal(output, 'quit replies 1\n');
+      assert.equal(readFileSync(join(cwd, 'late.log'), 'utf8'), 'Loading…\n\nLast detail\n');
+    });
   }
 
   await t.test('startup timeout keeps late diagnostics without accepting late readiness', () => {
@@ -66,6 +75,14 @@ test('the launcher handles failures, reveals the log, and offers About, Retry, O
     assert.equal(output, 'alert [Retry, Cancel]\n');
     assert.equal(readFileSync(join(dir, 'timeout.log'), 'utf8'),
       'Loading…\nOPENGO_READY http://127.0.0.1:17472/\n\nClosing\nThe local server did not respond within 30 seconds.\n');
+  });
+
+  await t.test('Quit logs late readiness from a running child without opening the browser or offering Retry', t => {
+    const cwd = testDirectory(t);
+    const output = execFileSync(executable, ['--quit-diagnostics'], { cwd, env, encoding: 'utf8', timeout: 5000 });
+    assert.equal(output, '');
+    assert.equal(readFileSync(join(cwd, 'quit.log'), 'utf8'),
+      'Loading…\nOPENGO_READY http://127.0.0.1:17472/\n\nClosing\n');
   });
 
   await t.test('a failed server keeps its unterminated stdout diagnostic separate from stderr and the exit status', () => {
