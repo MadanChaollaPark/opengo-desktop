@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { constants } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -48,6 +48,36 @@ test('the launcher handles failures, reveals the log, and offers About, Retry, O
     'swiftc', '-target', 'arm64-apple-macos14.0', '-module-cache-path', join(dir, 'cache'),
     source, '-o', executable,
   ], { env, stdio: 'pipe' });
+
+  await t.test('the launcher distinguishes unavailable server scripts from other status 1 exits', t => {
+    const cwd = testDirectory(t);
+    const helpers = join(cwd, 'Contents/Helpers');
+    const resources = join(cwd, 'Contents/Resources');
+    const server = join(resources, 'opengo/app/server');
+    mkdirSync(helpers, { recursive: true });
+    mkdirSync(server, { recursive: true });
+    symlinkSync(process.execPath, join(helpers, 'node'));
+    const launchFailure = () => {
+      const output = execFileSync(executable, ['--server-script-failure'], {
+        cwd, env: { ...env, TMPDIR: cwd, HOME: cwd, CFFIXED_USER_HOME: cwd }, encoding: 'utf8', timeout: 5000,
+      });
+      const [alert, message] = output.split('\n');
+      assert.equal(alert, 'alert [Retry, Cancel]');
+      const log = readFileSync(join(cwd, 'Library/Application Support/OpenGo Desktop/server.log'), 'utf8');
+      assert.ok(log.endsWith(message + '\n'), log);
+      return message;
+    };
+
+    assert.match(launchFailure(), /status 1\..+desktop-server\.cjs.+Reinstall OpenGo/);
+    copyFileSync(new URL('../src/desktop-server.cjs', import.meta.url), join(resources, 'desktop-server.cjs'));
+    assert.match(launchFailure(), /server\.js.+Reinstall OpenGo/);
+    const modulePath = join(server, 'server.js');
+    mkdirSync(modulePath);
+    assert.match(launchFailure(), /server\.js.+Reinstall OpenGo/);
+    rmSync(modulePath, { recursive: true });
+    writeFileSync(modulePath, 'process.exit(1);');
+    assert.equal(launchFailure(), 'The local server exited with status 1.');
+  });
 
   await t.test('Retry identifies a file blocking the data folder and succeeds after the user moves it', t => {
     const cwd = testDirectory(t);

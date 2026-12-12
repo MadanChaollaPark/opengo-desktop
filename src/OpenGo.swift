@@ -231,6 +231,17 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
     }
 
+    private var unavailableServerScript: String? {
+        guard let resources = Bundle.main.resourceURL else { return nil }
+        let files = FileManager.default
+        return ["desktop-server.cjs", "opengo/app/server/server.js"].first { script in
+            let path = resources.appendingPathComponent(script).path
+            var directory: ObjCBool = false
+            return !files.fileExists(atPath: path, isDirectory: &directory) || directory.boolValue ||
+                !files.isReadableFile(atPath: path)
+        }
+    }
+
     private func serverExited(_ process: Process) {
         guard server === process else { return }
         if quitting {
@@ -238,7 +249,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             NSApp.reply(toApplicationShouldTerminate: true)
             return
         }
-        let message: String
+        var message: String
         if startupTimedOut {
             message = "The local server did not respond within \(Self.startupTimeout) seconds."
         } else if process.terminationReason == .uncaughtSignal {
@@ -249,6 +260,10 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             message = "All local ports OpenGo tried are in use. \(advice) before retrying."
         } else {
             message = "The local server exited with status \(process.terminationStatus)."
+            if address == nil, process.terminationStatus == 1, let script = unavailableServerScript {
+                message += " OpenGo can’t read the bundled server file \(script). " +
+                    "Reinstall OpenGo from the disk image."
+            }
         }
         // The child may have left stderr empty or stopped mid-line.
         try? logFile?.write(contentsOf: Data("\n\(message)\n".utf8))

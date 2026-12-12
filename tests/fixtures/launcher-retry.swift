@@ -61,6 +61,20 @@ struct Bundle {
 }
 
 extension Launcher {
+    func checkServerScriptFailure() {
+        let files = FileManager.default
+        let root = URL(fileURLWithPath: files.currentDirectoryPath, isDirectory: true)
+        precondition(files.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].path
+            == root.appendingPathComponent("Library/Application Support").path)
+        Bundle.testRoot = root
+        startServer()
+        guard let child = server else { preconditionFailure(NSAlert.lastMessage) }
+        child.waitUntilExit()
+        precondition(child.terminationStatus == 1)
+        if server === child { serverExited(child) }
+        print(NSAlert.lastMessage.prefix { $0 != "\n" })
+    }
+
     func checkBlockedDataFolder() throws {
         let files = FileManager.default
         let root = URL(fileURLWithPath: files.currentDirectoryPath, isDirectory: true)
@@ -346,6 +360,11 @@ extension Launcher {
         NSAlert.response = .alertFirstButtonReturn
         serverExited(current)
     }
+}
+
+if CommandLine.arguments.contains("--server-script-failure") {
+    Launcher().checkServerScriptFailure()
+    exit(0)
 }
 
 if CommandLine.arguments.contains("--blocked-data-folder") {
