@@ -202,7 +202,13 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 return
             } catch {
                 var message = "The local server could not start. \(error.localizedDescription)"
-                if server == nil, let attributes = try? files.attributesOfItem(atPath: support.path) {
+                // Process.run needs search permission to enter its working directory.
+                var info = stat()
+                if stat(support.path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR,
+                    access(support.path, X_OK) != 0 {
+                    message = "OpenGo can’t enter its data folder. " +
+                        "Check that you have permission to open this folder, then choose Retry.\n\n\(support.path)"
+                } else if server == nil, let attributes = try? files.attributesOfItem(atPath: support.path) {
                     switch attributes[.type] as? FileAttributeType {
                     case .typeRegular:
                         message = "OpenGo can’t create its data folder because a file already exists at this location. " +

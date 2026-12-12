@@ -97,9 +97,13 @@ extension Launcher {
         try files.createDirectory(at: support, withIntermediateDirectories: true)
         let blocker = support.appendingPathComponent("OpenGo Desktop")
         let linked = CommandLine.arguments.contains("--linked-folder")
+        let noSearch = CommandLine.arguments.contains("--no-search")
         let target = root.appendingPathComponent("external")
         if linked {
             try files.createSymbolicLink(at: blocker, withDestinationURL: target)
+        } else if noSearch {
+            try files.createDirectory(at: blocker, withIntermediateDirectories: false)
+            try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: blocker.path)
         } else {
             try Data("keep me".utf8).write(to: blocker)
         }
@@ -112,9 +116,11 @@ extension Launcher {
             precondition(self.server == nil && self.logFile == nil)
             print(NSAlert.lastMessage)
             NSAlert.onPresentation = nil
-            // Simulate reconnecting the drive or moving the file before Retry.
+            // Simulate the user restoring access before Retry.
             if linked {
                 try! files.createDirectory(at: target, withIntermediateDirectories: false)
+            } else if noSearch {
+                try! files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: blocker.path)
             } else {
                 try! files.moveItem(at: blocker, to: root.appendingPathComponent("saved"))
             }
