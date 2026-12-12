@@ -372,16 +372,40 @@ extension Launcher {
         let output = Pipe()
         let child = Process()
         child.executableURL = URL(fileURLWithPath: "/bin/sh")
-        child.arguments = ["-c", "printf 'stderr detail' >&2; printf 'Loading…'; exit 7"]
+        let width = Int(CommandLine.arguments.last ?? "")
+        let diagnostic = width.map { "printf '%0\($0)d' 0" } ?? "printf 'Loading…'"
+        // Pause the child until the launcher has processed the first stdout write.
+        // This orders stderr relative to receive(), independent of pipe scheduling.
+        let input = Pipe()
+        child.standardInput = input
+        let split = CommandLine.arguments.contains("--interleaved")
+        let late = split || CommandLine.arguments.contains("--stderr-last")
+        let stderr = "printf 'stderr detail' >&2"
+        let resume = split ? "printf 'tail';" : ""
+        child.arguments = ["-c", late
+            ? "\(diagnostic); read ack; \(stderr); \(resume) exit 7"
+            : "\(stderr); \(diagnostic); exit 7"]
         child.environment = [:]
         child.standardError = logFile
         child.standardOutput = output
         server = child
         try child.run()
         // Deliver stdout before the exit callback, without relying on queue timing.
-        let detail = try output.fileHandleForReading.readToEnd()!
-        receive(detail.dropLast(), from: child)
-        receive(detail.suffix(1), from: child)
+        let reader = output.fileHandleForReading
+        if late, let width {
+            var remaining = width
+            while remaining > 0 {
+                let chunk = try reader.read(upToCount: min(4096, remaining))!
+                receive(chunk, from: child)
+                remaining -= chunk.count
+            }
+            try input.fileHandleForWriting.write(contentsOf: Data("ok\n".utf8))
+            if split { receive(try reader.readToEnd()!, from: child) }
+        } else {
+            let detail = try reader.readToEnd()!
+            receive(detail.dropLast(), from: child)
+            receive(detail.suffix(1), from: child)
+        }
         child.waitUntilExit()
         serverExited(child)
     }
@@ -516,6 +540,43 @@ extension Launcher {
         let ending = CommandLine.arguments.contains("--crlf") ? "\r\n" : "\n"
         receive(Data("\nOPENGO_READY http://127.0.0.1:17472/\(ending)".utf8), from: child)
         copyAddress()
+    }
+
+    func checkLongDiagnostic() throws {
+        let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
+        try prepareServerDirectory(root)
+        let child = try startSilentServer()
+        let chunk = Data(repeating: 0x78, count: 4096)
+        var peak = 0
+        for _ in 0..<64 {
+            receive(chunk, from: child)
+            peak = max(peak, startupOutput.count)
+        }
+        print(peak)
+        // Even at the start of a read, this announcement is part of the diagnostic.
+        receive(Data("OPENGO_READY http://127.0.0.1:17471/\nOPENGO_RE".utf8), from: child)
+        // A modal browser alert may deliver another read before showOpenGo returns.
+        NSWorkspace.canOpen = false
+        NSAlert.onPresentation = {
+            self.receive(Data("finished\n".utf8), from: child)
+            return .alertSecondButtonReturn
+        }
+        receive(Data("ADY http://127.0.0.1:17472/\nSetup ".utf8), from: child)
+        NSAlert.onPresentation = nil
+        NSWorkspace.canOpen = true
+        copyAddress()
+
+        // A wrap inside a four-byte character must preserve the complete scalar.
+        receive(Data(repeating: 0x7A, count: 65534) + Data("🙂 done\r\n".utf8), from: child)
+
+        // An unfinished diagnostic must not consume the next server's first line.
+        receive(Data(repeating: 0x79, count: 128 * 1024), from: child)
+        clearServer()
+        child.waitUntilExit()
+        let next = try startSilentServer()
+        receive(Data("OPENGO_READY http://127.0.0.1:17473/\n".utf8), from: next)
+        clearServer()
+        next.waitUntilExit()
     }
 
     func checkReadyAddress() throws {
@@ -662,6 +723,11 @@ if CommandLine.arguments.contains("--partial-diagnostic") {
 
 if CommandLine.arguments.contains("--ready-lines") {
     try Launcher().checkReadyLines()
+    exit(0)
+}
+
+if CommandLine.arguments.contains("--long-diagnostic") {
+    try Launcher().checkLongDiagnostic()
     exit(0)
 }
 

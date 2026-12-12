@@ -4,6 +4,7 @@ import Darwin
 final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private static let startupTimeout = 30
     private static let exitGrace = DispatchTimeInterval.milliseconds(250)
+    private static let maxBufferedLine = 64 * 1024
     private enum StartupFailure { case timeout, outputClosed }
 
     private var server: Process?
@@ -11,6 +12,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var readyPipe: Pipe?
     private var logFile: FileHandle?
     private var startupOutput = Data()
+    private var streamingDiagnostic = false
     private var address: URL?
     private var busyPorts: ClosedRange<UInt16>?
     private var startupFailure: StartupFailure?
@@ -289,12 +291,31 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             }
             return
         }
-        // Frame bytes before decoding. Reads can split UTF-8, and Swift treats CRLF as one Character.
-        startupOutput.append(data)
-        while let end = startupOutput.firstIndex(of: 0x0A) {
-            let bytes = startupOutput[..<end]
-            let line = String(decoding: bytes.last == 0x0D ? bytes.dropLast() : bytes, as: UTF8.self)
-            startupOutput.removeSubrange(...end)
+        // Scan only new bytes. Reads can split UTF-8 and CRLF across callbacks.
+        var openBrowser = false
+        var remaining = data
+        while !remaining.isEmpty {
+            let room = Self.maxBufferedLine - startupOutput.count
+            let window = remaining.prefix(room + 1)
+            guard let newline = window.firstIndex(of: 0x0A) else {
+                startupOutput.append(window.prefix(room))
+                remaining = remaining.dropFirst(room)
+                guard let next = remaining.first else { break }
+                wrapDiagnostic(before: next)
+                continue
+            }
+            startupOutput.append(window[..<newline])
+            remaining = remaining[window.index(after: newline)...]
+            if startupOutput.last == 0x0D { startupOutput.removeLast() }
+            // Only a real LF ends a diagnostic. A continuation may look like a control line.
+            if streamingDiagnostic {
+                writeDiagnostic(startupOutput)
+                streamingDiagnostic = false
+                startupOutput = Data()
+                continue
+            }
+            let line = String(decoding: startupOutput, as: UTF8.self)
+            startupOutput = Data()
             let prefix = "OPENGO_READY "
             // After the deadline, keep logging diagnostics but never open the stopping server.
             // Only the bound server root can complete startup. Port zero is a listen request.
@@ -303,7 +324,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 let port = url.port, (1...65535).contains(port),
                 line == "\(prefix)http://127.0.0.1:\(port)/" {
                 address = url
-                showOpenGo()
+                openBrowser = true
             } else if address == nil, let ports = reportedBusyPorts(line) {
                 // The child may already have exited by the time its last line arrives.
                 busyPorts = ports
@@ -311,6 +332,27 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 try? logFile?.write(contentsOf: Data((line + "\n").utf8))
             }
         }
+        // A browser failure alert can run the next read. Finish this one first.
+        if openBrowser { showOpenGo() }
+    }
+
+    private func wrapDiagnostic(before next: UInt8) {
+        // If the next byte continues a UTF-8 scalar, carry the lead byte and its
+        // partial sequence across the wrap. A scalar occupies at most four bytes.
+        var end = startupOutput.endIndex
+        if next & 0xC0 == 0x80,
+            let lead = startupOutput.suffix(3).lastIndex(where: { $0 & 0xC0 != 0x80 }) {
+            end = lead
+        }
+        writeDiagnostic(startupOutput[..<end])
+        startupOutput = Data(startupOutput[end...])
+        streamingDiagnostic = true
+    }
+
+    private func writeDiagnostic(_ bytes: Data) {
+        // The child writes stderr directly to this file. Frame each section in
+        // one write so stderr on either side cannot join an unfinished line.
+        try? logFile?.write(contentsOf: Data([0x0A]) + bytes + Data([0x0A]))
     }
 
     private func reportedBusyPorts(_ line: String) -> ClosedRange<UInt16>? {
@@ -383,6 +425,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         // Both streams can end mid-line. Separate stderr, buffered stdout and the failure message.
         let pending = startupOutput.isEmpty ? "" : String(decoding: startupOutput, as: UTF8.self) + "\n"
+        startupOutput = Data()
         try? logFile?.write(contentsOf: Data("\n\(pending)\(message)\n".utf8))
         clearServer()
         if showError(message, actionTitle: "Retry") && server == nil {
@@ -399,6 +442,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         readyPipe?.fileHandleForReading.readabilityHandler = nil
         try? readyPipe?.fileHandleForReading.close()
         closeLifetimePipe()
+        if streamingDiagnostic && !startupOutput.isEmpty { writeDiagnostic(startupOutput) }
         try? logFile?.close()
         readyPipe = nil
         logFile = nil
@@ -407,6 +451,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         busyPorts = nil
         startupFailure = nil
         startupOutput = Data()
+        streamingDiagnostic = false
     }
 
     @discardableResult

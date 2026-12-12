@@ -75,6 +75,24 @@ test('the launcher handles failures, reveals the log, and offers About, Retry, O
       'stderr detail\nLoading…\nThe local server exited with status 7.\n');
   });
 
+  for (const size of [65536, 65537, 131072]) {
+    for (const order of ['--stderr-first', '--stderr-last', '--interleaved']) {
+      await t.test(`unterminated ${size}-byte stdout stays separate from stderr and exit status (${order})`, t => {
+        const cwd = testDirectory(t);
+        const output = execFileSync(executable, ['--partial-diagnostic', order, String(size)], {
+          cwd, env, encoding: 'utf8', timeout: 5000,
+        });
+        assert.equal(output, 'alert [Retry, Cancel]\n');
+        const lines = readFileSync(join(cwd, 'partial.log'), 'utf8').split('\n').filter(Boolean);
+        assert.equal(lines.pop(), 'The local server exited with status 7.');
+        assert.equal(lines.filter(line => line === 'stderr detail').length, 1);
+        const sections = lines.filter(line => line !== 'stderr detail');
+        assert.ok(sections.every(section => section.length <= 65536));
+        assert.equal(sections.join(''), '0'.repeat(size) + (order === '--interleaved' ? 'tail' : ''));
+      });
+    }
+  }
+
   await t.test('a split CRLF diagnostic does not hide an LF or CRLF readiness line', t => {
     const cwd = testDirectory(t);
     for (const args of [['--ready-lines'], ['--ready-lines', '--crlf']]) {
@@ -82,6 +100,29 @@ test('the launcher handles failures, reveals the log, and offers About, Retry, O
       assert.equal(output, 'http://127.0.0.1:17472/\nclear clipboard\ncopy http://127.0.0.1:17472/\n');
       assert.equal(readFileSync(join(cwd, 'server.log'), 'utf8'), 'Starting…\n');
     }
+  });
+
+  await t.test('long diagnostics stay bounded without hiding readiness or opening a mid-line address', t => {
+    const cwd = testDirectory(t);
+    const output = execFileSync(executable, ['--long-diagnostic'], { cwd, env, encoding: 'utf8', timeout: 5000 });
+    const [peak, ...events] = output.trim().split('\n');
+    assert.ok(Number(peak) <= 64 * 1024, `buffered ${peak} bytes`);
+    assert.deepEqual(events, [
+      'http://127.0.0.1:17472/',
+      'alert [Copy Address, Cancel]',
+      'clear clipboard',
+      'copy http://127.0.0.1:17472/',
+      'http://127.0.0.1:17473/',
+    ]);
+    const log = readFileSync(join(cwd, 'server.log'), 'utf8');
+    const sections = log.split('\n').filter(Boolean);
+    assert.deepEqual(sections, [
+      ...Array(4).fill('x'.repeat(65536)),
+      'OPENGO_READY http://127.0.0.1:17471/',
+      'Setup finished',
+      'z'.repeat(65534), '🙂 done',
+      'y'.repeat(65536), 'y'.repeat(65536),
+    ]);
   });
 
   await t.test('only a valid local server root opens the browser and enables Copy Address', () => {
