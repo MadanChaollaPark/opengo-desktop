@@ -44,10 +44,7 @@ extension Launcher {
         clearServer()
 
         let current = try startSilentServer()
-        defer {
-            clearServer()
-            current.waitUntilExit()
-        }
+        defer { clearServer() }
 
         // Old output must neither win readiness nor corrupt a split line.
         startupDeadlineReached(silent)
@@ -57,6 +54,20 @@ extension Launcher {
         receive(Data("ADY http://127.0.0.1:17472/\n".utf8), from: current)
         startupDeadlineReached(current)
         precondition(!startupTimedOut && current.isRunning)
+
+        // A menu or Dock reopen should work until Quit begins.
+        print("reopen")
+        showOpenGo()
+        print("quitting")
+        quitting = true
+        showOpenGo()
+
+        // Also exercise an unexpected exit before serverExited runs on the main queue.
+        quitting = false
+        current.terminate()
+        current.waitUntilExit()
+        print("exited")
+        showOpenGo()
     }
 }
 

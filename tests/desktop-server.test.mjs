@@ -48,8 +48,14 @@ test('a silent server times out and only the live retry can open the browser', {
     'swiftc', '-target', 'arm64-apple-macos14.0', '-module-cache-path', join(dir, 'cache'),
     source, '-o', executable,
   ], { env, stdio: 'pipe' });
-  const opened = execFileSync(executable, { cwd: dir, env, encoding: 'utf8', timeout: 5000 });
-  assert.equal(opened, 'http://127.0.0.1:17472/\n');
+  const events = execFileSync(executable, { cwd: dir, env, encoding: 'utf8', timeout: 5000 });
+  assert.deepEqual(events.trim().split('\n'), [
+    'http://127.0.0.1:17472/',
+    'reopen',
+    'http://127.0.0.1:17472/',
+    'quitting',
+    'exited',
+  ]);
 });
 
 test('the last fallback port announces readiness and starts setup once', t => {

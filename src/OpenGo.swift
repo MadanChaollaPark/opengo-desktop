@@ -24,7 +24,10 @@ final class Launcher: NSObject, NSApplicationDelegate {
     }
 
     @objc private func showOpenGo() {
+        guard !quitting else { return }
         if let address {
+            // The child can exit before its cleanup runs on the main queue.
+            guard server?.isRunning == true else { return }
             if !NSWorkspace.shared.open(address) {
                 showError("OpenGo is running, but macOS could not open the browser. Open \(address.absoluteString).")
             }
