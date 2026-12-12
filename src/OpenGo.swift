@@ -147,22 +147,24 @@ final class Launcher: NSObject, NSApplicationDelegate {
 
     private func serverExited(_ process: Process) {
         guard server === process else { return }
-        let timedOut = startupTimedOut
-        let portsBusy = address == nil && process.terminationReason == .exit &&
-            process.terminationStatus == EADDRINUSE
-        clearServer()
         if quitting {
+            clearServer()
             NSApp.reply(toApplicationShouldTerminate: true)
             return
         }
         let message: String
-        if timedOut {
+        if startupTimedOut {
             message = "The local server did not respond within \(Self.startupTimeout) seconds."
-        } else if portsBusy {
+        } else if process.terminationReason == .uncaughtSignal {
+            message = "The local server was stopped by signal \(process.terminationStatus)."
+        } else if address == nil && process.terminationStatus == EADDRINUSE {
             message = "All local ports OpenGo tried are in use. Quit any other copy of OpenGo or free a port listed in the log before retrying."
         } else {
-            message = "The local server quit (status \(process.terminationStatus))."
+            message = "The local server exited with status \(process.terminationStatus)."
         }
+        // The child may have left stderr empty or stopped mid-line.
+        try? logFile?.write(contentsOf: Data("\n\(message)\n".utf8))
+        clearServer()
         if showError(message, actionTitle: "Retry") && server == nil {
             showOpenGo()
         }

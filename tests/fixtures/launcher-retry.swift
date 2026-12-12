@@ -29,12 +29,14 @@ var NSApp = TestApplication()
 
 final class NSAlert {
     static var response = NSApplication.ModalResponse.alertSecondButtonReturn
+    static var lastMessage = ""
     var messageText = ""
     var informativeText = ""
     var alertStyle = AppKit.NSAlert.Style.warning
     var buttons: [String] = []
     func addButton(withTitle title: String) { buttons.append(title) }
     func runModal() -> NSApplication.ModalResponse {
+        Self.lastMessage = informativeText
         print("alert [\(buttons.joined(separator: ", "))]")
         return buttons.isEmpty ? .alertFirstButtonReturn : Self.response
     }
@@ -51,6 +53,33 @@ struct Bundle {
 }
 
 extension Launcher {
+    func checkExitDiagnostics() throws {
+        // A normal exit and a signal can have the same terminationStatus.
+        for (name, command) in [
+            ("exit", "printf 'child detail' >&2; exit \(SIGTERM)"),
+            ("signal", "kill -TERM $$"),
+            ("quit", "kill -TERM $$"),
+        ] {
+            let log = URL(fileURLWithPath: "\(name).log")
+            try Data().write(to: log)
+            logFile = try FileHandle(forWritingTo: log)
+            logURL = log
+            let child = Process()
+            child.executableURL = URL(fileURLWithPath: "/bin/sh")
+            child.arguments = ["-c", command]
+            child.environment = [:]
+            child.standardError = logFile
+            server = child
+            try child.run()
+            child.waitUntilExit()
+            precondition(child.terminationStatus == SIGTERM)
+            quitting = name == "quit"
+            serverExited(child)
+            precondition(server == nil && logFile == nil)
+            if !quitting { print(NSAlert.lastMessage.prefix { $0 != "\n" }) }
+        }
+    }
+
     func aboutAction() -> String {
         let menu = makeMenu().items.first?.submenu
         guard let action = menu?.item(withTitle: "About OpenGo")?.action else { return "missing" }
@@ -81,6 +110,7 @@ extension Launcher {
         // A queued read can run on either side of the termination callback.
         receive(stale, from: previous)
         serverExited(previous)
+        precondition(NSAlert.lastMessage.contains("All local ports"))
         receive(stale, from: previous)
 
         // Drive the deadline directly so a silent launch doesn't cost the test 30 seconds.
@@ -93,6 +123,7 @@ extension Launcher {
         precondition(silent.terminationStatus == SIGTERM)
         // Cancel leaves the launcher idle for a later manual restart.
         serverExited(silent)
+        precondition(NSAlert.lastMessage.contains("did not respond within 30 seconds"))
         precondition(server == nil && !startupTimedOut)
 
         let current = try startSilentServer()
@@ -137,4 +168,6 @@ extension Launcher {
 
 let launcher = Launcher()
 print(launcher.aboutAction())
+let diagnostics = Launcher()
+try diagnostics.checkExitDiagnostics()
 try launcher.checkRetry()

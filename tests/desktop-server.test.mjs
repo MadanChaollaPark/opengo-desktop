@@ -35,7 +35,7 @@ test('the launcher type-checks against macOS process and errno APIs', { skip: pr
   ], { env: { ...process.env, TMPDIR: dir, HOME: dir }, stdio: 'pipe' });
 });
 
-test('the launcher offers About, Retry and Cancel, and opens or copies the live server address', { skip: process.platform !== 'darwin' }, t => {
+test('the launcher reports server exits, offers About and Retry, and opens or copies the live address', { skip: process.platform !== 'darwin' }, t => {
   const dir = testDirectory(t);
   const env = { ...process.env, TMPDIR: dir, HOME: dir };
   // Compile the fixture in the same file for private access, removing only the app entry point.
@@ -51,7 +51,11 @@ test('the launcher offers About, Retry and Cancel, and opens or copies the live 
   const output = execFileSync(executable, { cwd: dir, env, encoding: 'utf8', timeout: 5000 });
   const [aboutAction, ...events] = output.trim().split('\n');
   assert.equal(aboutAction, 'orderFrontStandardAboutPanel:');
+  const exit = 'The local server exited with status 15.';
+  const signal = 'The local server was stopped by signal 15.';
   assert.deepEqual(events, [
+    'alert [Retry, Cancel]', exit,
+    'alert [Retry, Cancel]', signal,
     'alert [Retry, Cancel]', // Cancel after port exhaustion.
     'alert [Retry, Cancel]', // Cancel the timeout.
     'http://127.0.0.1:17472/',
@@ -69,6 +73,9 @@ test('the launcher offers About, Retry and Cancel, and opens or copies the live 
     'retry',
     'alert []', // Missing resources on retry must not cause recursive retries.
   ]);
+  assert.equal(readFileSync(join(dir, 'exit.log'), 'utf8').trim(), 'child detail\n' + exit);
+  assert.equal(readFileSync(join(dir, 'signal.log'), 'utf8').trim(), signal);
+  assert.equal(readFileSync(join(dir, 'quit.log'), 'utf8'), '');
 });
 
 test('the last fallback port announces readiness and starts setup once', t => {
