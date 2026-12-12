@@ -35,7 +35,7 @@ test('the launcher type-checks against macOS process and errno APIs', { skip: pr
   ], { env: { ...process.env, TMPDIR: dir, HOME: dir }, stdio: 'pipe' });
 });
 
-test('the launcher offers About OpenGo, handles Cancel and Retry, and only opens live servers', { skip: process.platform !== 'darwin' }, t => {
+test('the launcher offers About, Retry and Cancel, and opens or copies the live server address', { skip: process.platform !== 'darwin' }, t => {
   const dir = testDirectory(t);
   const env = { ...process.env, TMPDIR: dir, HOME: dir };
   // Compile the fixture in the same file for private access, removing only the app entry point.
@@ -57,6 +57,12 @@ test('the launcher offers About OpenGo, handles Cancel and Retry, and only opens
     'http://127.0.0.1:17472/',
     'reopen',
     'http://127.0.0.1:17472/',
+    'http://127.0.0.1:17472/',
+    'alert [Copy Address, Cancel]', // Cancel keeps the clipboard intact.
+    'http://127.0.0.1:17472/',
+    'alert [Copy Address, Cancel]',
+    'clear clipboard',
+    'copy http://127.0.0.1:17472/',
     'quitting',
     'exited',
     'alert [Retry, Cancel]', // Retry after an unexpected exit.

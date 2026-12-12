@@ -10,6 +10,8 @@ Requirements are an Apple Silicon Mac with macOS 14 or later, a browser, and an 
 2. Double-click **OpenGo**. The launcher stays in the Dock and opens the web interface as soon as the local server is ready.
 3. Use **OpenGo → Open OpenGo** to reopen the browser tab. Use **Quit OpenGo** to stop the server.
 
+If macOS can’t open your browser, choose **Copy Address** in the alert and paste the address into a browser. This uses the port OpenGo actually started on.
+
 If the local server times out or quits unexpectedly, choose **Retry** in the alert to start it again. Choose **Cancel** to leave OpenGo idle and try later with **OpenGo → Open OpenGo**.
 
 To check the running app’s version and build number, switch to OpenGo with **Command-Tab** and choose **OpenGo → About OpenGo**.

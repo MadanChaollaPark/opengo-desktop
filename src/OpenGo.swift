@@ -27,9 +27,17 @@ final class Launcher: NSObject, NSApplicationDelegate {
         guard !quitting else { return }
         if let address {
             // The child can exit before its cleanup runs on the main queue.
-            guard server?.isRunning == true else { return }
+            guard let server, server.isRunning else { return }
             if !NSWorkspace.shared.open(address) {
-                showError("OpenGo is running, but macOS could not open the browser. Open \(address.absoluteString).")
+                let message = "OpenGo is running, but macOS could not open the browser. " +
+                    "Copy this address and paste it into your browser.\n\n\(address.absoluteString)"
+                guard showError(message, actionTitle: "Copy Address"),
+                    !quitting, self.server === server, server.isRunning else { return }
+                let clipboard = NSPasteboard.general
+                clipboard.clearContents()
+                if !clipboard.setString(address.absoluteString, forType: .string) {
+                    showError("Could not copy the address. Enter it in your browser manually.\n\n\(address.absoluteString)")
+                }
             }
         } else if server == nil {
             startServer()
@@ -155,7 +163,9 @@ final class Launcher: NSObject, NSApplicationDelegate {
         } else {
             message = "The local server quit (status \(process.terminationStatus))."
         }
-        showError(message, canRetry: true)
+        if showError(message, actionTitle: "Retry") && server == nil {
+            showOpenGo()
+        }
     }
 
     private func clearServer() {
@@ -172,7 +182,8 @@ final class Launcher: NSObject, NSApplicationDelegate {
         startupOutput = ""
     }
 
-    private func showError(_ message: String, canRetry: Bool = false) {
+    @discardableResult
+    private func showError(_ message: String, actionTitle: String? = nil) -> Bool {
         let alert = NSAlert()
         alert.messageText = "OpenGo"
         if let logURL {
@@ -181,15 +192,13 @@ final class Launcher: NSObject, NSApplicationDelegate {
             alert.informativeText = message
         }
         alert.alertStyle = .warning
-        if canRetry {
-            alert.addButton(withTitle: "Retry")
+        if let actionTitle {
+            alert.addButton(withTitle: actionTitle)
             alert.addButton(withTitle: "Cancel")
         }
         NSApp.activate(ignoringOtherApps: true)
         let response = alert.runModal()
-        if canRetry && response == .alertFirstButtonReturn && server == nil {
-            showOpenGo()
-        }
+        return actionTitle != nil && response == .alertFirstButtonReturn
     }
 
     private func stopServer(_ server: Process) {

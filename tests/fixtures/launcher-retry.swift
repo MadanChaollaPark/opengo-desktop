@@ -1,8 +1,20 @@
 // Record browser requests without contacting Launch Services.
 struct NSWorkspace {
     static let shared = NSWorkspace()
+    static var canOpen = true
     func open(_ url: URL) -> Bool {
         print(url.absoluteString)
+        return Self.canOpen
+    }
+}
+
+// Record every clipboard change without touching the user's pasteboard.
+struct NSPasteboard {
+    static let general = NSPasteboard()
+    func clearContents() { print("clear clipboard") }
+    func setString(_ value: String, forType type: AppKit.NSPasteboard.PasteboardType) -> Bool {
+        precondition(type == .string)
+        print("copy \(value)")
         return true
     }
 }
@@ -98,6 +110,16 @@ extension Launcher {
         // A menu or Dock reopen should work until Quit begins.
         print("reopen")
         showOpenGo()
+
+        // Failed browser opens must leave the clipboard alone unless Copy is chosen.
+        NSWorkspace.canOpen = false
+        NSAlert.response = .alertSecondButtonReturn
+        showOpenGo()
+        NSAlert.response = .alertFirstButtonReturn
+        showOpenGo()
+        NSWorkspace.canOpen = true
+        precondition(server === current && current.isRunning)
+
         print("quitting")
         quitting = true
         showOpenGo()
