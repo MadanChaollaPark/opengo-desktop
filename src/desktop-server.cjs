@@ -18,10 +18,16 @@ function reportFailure(line) {
 }
 
 function loadServer() {
+  const serverPath = path.join(__dirname, 'opengo/app/server/server.js');
   try {
-    return require(path.join(__dirname, 'opengo/app/server/server.js'));
+    return require(serverPath);
   } catch (error) {
     if (error?.code === 'MODULE_NOT_FOUND') reportFailure('OPENGO_MODULE_NOT_FOUND');
+    // Node prefixes a compile error with the source path and line. A runtime
+    // SyntaxError (such as invalid JSON) doesn't mean server.js is damaged.
+    if (error instanceof SyntaxError && typeof error.stack === 'string' && error.stack.startsWith(serverPath + ':')) {
+      reportFailure('OPENGO_INVALID_SERVER_MODULE');
+    }
     throw error;
   }
 }

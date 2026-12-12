@@ -311,6 +311,20 @@ test('the launcher handles failures, reveals the log, and offers About, Retry, O
     assert.match(launchFailure(), /status 1\..+server\.js is empty\..+Reinstall OpenGo/);
   });
 
+  await t.test('Retry identifies a truncated server script that cannot parse', t => {
+    const { cwd, resources, server, launchFailure } = startupFixture(t);
+    copyFileSync(new URL('../src/desktop-server.cjs', import.meta.url), join(resources, 'desktop-server.cjs'));
+    const entry = join(server, 'server.js');
+    writeFileSync(entry, 'exports.createServer = () => {');
+    assert.match(launchFailure(), /status 1\..+server\.js.+incomplete or incompatible.+Reinstall OpenGo/);
+    const log = readFileSync(join(cwd, 'Library/Application Support/OpenGo Desktop/server.log'), 'utf8');
+    assert.match(log, /SyntaxError: Unexpected end of input/);
+
+    // Valid code can also raise SyntaxError while loading data.
+    writeFileSync(entry, "JSON.parse('{');");
+    assert.equal(launchFailure(), 'The local server exited with status 1.');
+  });
+
   await t.test('Retry identifies a nonempty server module missing its startup function', t => {
     const { cwd, resources, server, launchFailure } = startupFixture(t);
     copyFileSync(new URL('../src/desktop-server.cjs', import.meta.url), join(resources, 'desktop-server.cjs'));
