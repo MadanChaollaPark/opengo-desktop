@@ -114,15 +114,19 @@ extension Launcher {
         let helper = root.appendingPathComponent("Contents/Helpers/node")
         try files.createDirectory(at: helper.deletingLastPathComponent(), withIntermediateDirectories: true)
 
-        // Restore the missing helper, then repair its missing execute permission.
+        // Restore a missing or damaged helper, then repair execute permission if needed.
+        let replacement = Data("#!/bin/sh\nexit 0\n".utf8)
         NSAlert.onPresentation = {
             precondition(self.server == nil && self.logFile == nil)
             print(NSAlert.lastMessage.prefix { $0 != "\n" })
             if files.fileExists(atPath: helper.path) {
                 NSAlert.onPresentation = nil
+                if files.isExecutableFile(atPath: helper.path) {
+                    try! replacement.write(to: helper)
+                }
                 try! files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: helper.path)
             } else {
-                try! Data("#!/bin/sh\nexit 0\n".utf8).write(to: helper)
+                try! replacement.write(to: helper)
             }
             return .alertFirstButtonReturn
         }

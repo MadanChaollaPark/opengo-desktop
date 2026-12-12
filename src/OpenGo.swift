@@ -173,6 +173,12 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         lastLogPath = log
     }
 
+    private func invalidExecutable(_ error: Error) -> Bool {
+        // Execute permission alone doesn't mean macOS can load the binary.
+        guard let failure = error as? POSIXError else { return false }
+        return [.ENOEXEC, .EBADEXEC, .EBADARCH, .EBADMACHO].contains(failure.code)
+    }
+
     private func startServer() {
         let files = FileManager.default
         let support = files.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -188,7 +194,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                     attributes[.type] as? FileAttributeType == .typeRegular {
                     message = "OpenGo can’t create its data folder because a file already exists at this location. " +
                         "Move or rename the file, then choose Retry.\n\n\(support.path)"
-                } else if let helper = server?.executableURL, !files.isExecutableFile(atPath: helper.path) {
+                } else if let helper = server?.executableURL,
+                    !files.isExecutableFile(atPath: helper.path) || invalidExecutable(error) {
                     message += " OpenGo’s bundled Node.js helper is missing or cannot run. " +
                         "Reinstall OpenGo from the disk image."
                 }
