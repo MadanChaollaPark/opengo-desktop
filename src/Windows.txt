@@ -13,6 +13,11 @@ Open sample.sgf and choose Review game. Under AI review you can switch between
 Quick and Standard before starting a review. Standard uses your KataGo visits
 setting. Quick trades some accuracy for faster feedback.
 
+In Online play > Tygem, Watch here opens the guest lobby. To play, use
+Sign in on Tygem and choose Google on the official site, then Open game room
+in the same browser profile. Use an existing room tab if one is already open.
+Drop saved GIB or SGF files on the Tygem screen to review completed games.
+
 The Log folder button opens %LOCALAPPDATA%\OpenGo Desktop. Browser storage
 holds your open games. Export SGF files before changing browsers or computers.
 This is an unsigned test build.

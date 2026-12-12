@@ -1,6 +1,6 @@
 # OpenGo Desktop
 
-OpenGo Desktop runs on Windows x64 and Apple Silicon Macs. It opens the local Go board, SGF editor and KataGo game review in your browser. Node.js, the KataGo engine and its b18 neural network are included. Game review works offline. **Online play** connects to Pandanet, Online Go Server, PlayOK or KGS and can open the official Tygem web game room.
+OpenGo Desktop runs on Windows x64 and Apple Silicon Macs. It opens the local Go board, SGF editor and KataGo game review in your browser. Node.js, the KataGo engine and its b18 neural network are included. Game review works offline. **Online play** connects to Pandanet, Online Go Server, PlayOK or KGS and supports Tygem viewing and game record import.
 
 ## Windows 10 and 11
 
@@ -20,6 +20,16 @@ The first launch tests OpenCL. Tuning can take several minutes. If the test fail
 The browser saves review progress every 12 positions and on cancellation. Return in the same browser at the same local address. If you are re-running a complete review, the previous complete record is retained until the new pass finishes. Save an SGF for a portable copy. Browser storage is separate for each local port.
 
 On first run OpenGo tests the packaged engine. The Mac build tries Metal with Core ML, then Metal alone, then the CPU. The Windows build tries OpenCL, then the CPU. Hover over the engine status to see the backend. If a setup fails, check custom paths in Settings and use the repair control. The engine profiles target boards up to 19×19.
+
+## Tygem
+
+Under **Online play → Tygem**, choose **Watch here** to load the official web lobby inside Studio. **Close viewer** ends the embedded session. Some browsers restrict embedded content or third-party sign-in. Use **Open game room** for a separate tab. **Return to game room** reuses the tab launched by this Studio page. If you opened Tygem elsewhere, switch to that tab yourself to avoid disconnecting it.
+
+To play, choose **Sign in on Tygem** and select the Google G on Tygem’s site. Use the same browser profile to open the room. [Tygem handles sign-in and matchmaking](https://m.tygem.com/notice/notice_view.html?seq=4995). Studio does not read the other tab, save credentials, join Tygem’s queue or import live moves.
+
+For completed games, choose or drop one or more saved GIB or SGF files on the Tygem screen. Pick a record, check the final board and select **Review in Studio** or **Save SGF**. GIB import reads the played line, including Tygem handicap placement, player names, ranks, date, komi and supported results. The default is 19×19 with Korean rules. Select the correct board size for smaller GIB records. If komi is missing the importer assumes 6.5 for an even game and 0 for handicap. Check game information in Studio before relying on estimates. Legacy Korean and Chinese files are supported. Settings lets you choose a fallback encoding.
+
+The general **Open** button and drag-and-drop in Studio also accept 19×19 GIB records. They save as SGF. Keep the original GIB for proprietary data such as chat or timing details.
 
 ## Find a game on Pandanet
 
