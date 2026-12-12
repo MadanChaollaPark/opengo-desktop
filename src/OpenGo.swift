@@ -82,12 +82,12 @@ final class Launcher: NSObject, NSApplicationDelegate {
             lifetimePipe = lifetime
             server = process
 
-            ready.fileHandleForReading.readabilityHandler = { [weak self] handle in
+            ready.fileHandleForReading.readabilityHandler = { [weak self, weak process] handle in
                 let data = handle.availableData
                 if data.isEmpty {
                     handle.readabilityHandler = nil
-                } else {
-                    DispatchQueue.main.async { self?.receive(data) }
+                } else if let process {
+                    DispatchQueue.main.async { self?.receive(data, from: process) }
                 }
             }
             process.terminationHandler = { [weak self] child in
@@ -100,14 +100,16 @@ final class Launcher: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func receive(_ data: Data) {
-        guard !quitting else { return }
+    private func receive(_ data: Data, from process: Process) {
+        // Reads queued before clearServer() can arrive after a retry.
+        guard !quitting, server === process else { return }
         startupOutput += String(decoding: data, as: UTF8.self)
         while let end = startupOutput.firstIndex(of: "\n") {
             let line = String(startupOutput[..<end])
             startupOutput.removeSubrange(...end)
             let prefix = "OPENGO_READY "
-            if address == nil, line.hasPrefix(prefix), let url = URL(string: String(line.dropFirst(prefix.count))),
+            if address == nil, line.hasPrefix(prefix), process.isRunning,
+                let url = URL(string: String(line.dropFirst(prefix.count))),
                 url.scheme == "http", url.host == "127.0.0.1", url.port != nil {
                 address = url
                 showOpenGo()

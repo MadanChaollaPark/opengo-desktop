@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { constants } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -33,6 +33,23 @@ test('the launcher type-checks against macOS process and errno APIs', { skip: pr
     'swiftc', '-parse-as-library', '-typecheck', '-target', 'arm64-apple-macos14.0',
     '-module-cache-path', join(dir, 'cache'), join(import.meta.dirname, '../src/OpenGo.swift'),
   ], { env: { ...process.env, TMPDIR: dir, HOME: dir }, stdio: 'pipe' });
+});
+
+test('only the current live server can open the browser after a retry', { skip: process.platform !== 'darwin' }, t => {
+  const dir = testDirectory(t);
+  const env = { ...process.env, TMPDIR: dir, HOME: dir };
+  // Compile the fixture in the same file for private access, removing only the app entry point.
+  const launcher = readFileSync(new URL('../src/OpenGo.swift', import.meta.url), 'utf8');
+  const fixture = readFileSync(new URL('./fixtures/launcher-retry.swift', import.meta.url), 'utf8');
+  const source = join(dir, 'main.swift');
+  const executable = join(dir, 'launcher-retry');
+  writeFileSync(source, launcher.replace(/^@main$/m, '') + '\n' + fixture);
+  execFileSync('xcrun', [
+    'swiftc', '-target', 'arm64-apple-macos14.0', '-module-cache-path', join(dir, 'cache'),
+    source, '-o', executable,
+  ], { env, stdio: 'pipe' });
+  const opened = execFileSync(executable, { cwd: dir, env, encoding: 'utf8', timeout: 5000 });
+  assert.equal(opened, 'http://127.0.0.1:17472/\n');
 });
 
 test('the last fallback port announces readiness and starts setup once', t => {
