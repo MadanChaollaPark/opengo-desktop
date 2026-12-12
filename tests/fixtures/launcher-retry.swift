@@ -250,6 +250,37 @@ extension Launcher {
         serverExited(child)
     }
 
+    func checkTimeoutDiagnostics() throws {
+        try openLog(at: URL(fileURLWithPath: "timeout.log"))
+        let input = Pipe()
+        let output = Pipe()
+        let child = Process()
+        child.executableURL = URL(fileURLWithPath: "/bin/sh")
+        // Keep the child alive after SIGTERM so late readiness would otherwise open the browser.
+        child.arguments = ["-c", """
+            trap '' TERM
+            printf 'Loading…\\nOPENGO_READY http://127.0.0.1:17472/\\nClosing'
+            exec 1>&-
+            read -r line
+            """]
+        child.environment = [:]
+        child.standardInput = input
+        child.standardOutput = output
+        server = child
+        try child.run()
+        let data = try output.fileHandleForReading.readToEnd()!
+        // The deadline can run between two queued reads, even mid-character.
+        let split = Data("Loading…".utf8).count - 1
+        receive(data.prefix(split), from: child)
+        startupDeadlineReached(child)
+        receive(data.dropFirst(split), from: child)
+        precondition(startupTimedOut && child.isRunning && address == nil)
+        copyAddress()
+        try input.fileHandleForWriting.close()
+        child.waitUntilExit()
+        serverExited(child)
+    }
+
     func checkExitDiagnostics() throws {
         // A normal exit and a signal can have the same terminationStatus.
         for (name, command) in [
@@ -415,6 +446,11 @@ extension Launcher {
         NSAlert.response = .alertFirstButtonReturn
         serverExited(current)
     }
+}
+
+if CommandLine.arguments.contains("--timeout-diagnostics") {
+    try Launcher().checkTimeoutDiagnostics()
+    exit(0)
 }
 
 if CommandLine.arguments.contains("--partial-diagnostic") {

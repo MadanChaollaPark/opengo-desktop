@@ -214,7 +214,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     private func receive(_ data: Data, from process: Process) {
         // Reads queued before clearServer() can arrive after a retry.
-        guard !quitting, !startupTimedOut, server === process else { return }
+        guard !quitting, server === process else { return }
         // Frame bytes before decoding. Reads can split UTF-8, and Swift treats CRLF as one Character.
         startupOutput.append(data)
         while let end = startupOutput.firstIndex(of: 0x0A) {
@@ -222,8 +222,9 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             let line = String(decoding: bytes.last == 0x0D ? bytes.dropLast() : bytes, as: UTF8.self)
             startupOutput.removeSubrange(...end)
             let prefix = "OPENGO_READY "
+            // After the deadline, keep logging diagnostics but never open the stopping server.
             // Only the bound server root can complete startup. Port zero is a listen request.
-            if address == nil, line.hasPrefix(prefix), process.isRunning,
+            if !startupTimedOut, address == nil, line.hasPrefix(prefix), process.isRunning,
                 let url = URL(string: String(line.dropFirst(prefix.count))),
                 let port = url.port, (1...65535).contains(port),
                 line == "\(prefix)http://127.0.0.1:\(port)/" {

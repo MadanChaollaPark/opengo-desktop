@@ -49,6 +49,13 @@ test('the launcher handles failures, reveals the log, and offers About, Retry, O
     source, '-o', executable,
   ], { env, stdio: 'pipe' });
 
+  await t.test('startup timeout keeps late diagnostics without accepting late readiness', () => {
+    const output = execFileSync(executable, ['--timeout-diagnostics'], { cwd: dir, env, encoding: 'utf8', timeout: 5000 });
+    assert.equal(output, 'alert [Retry, Cancel]\n');
+    assert.equal(readFileSync(join(dir, 'timeout.log'), 'utf8'),
+      'Loading…\nOPENGO_READY http://127.0.0.1:17472/\n\nClosing\nThe local server did not respond within 30 seconds.\n');
+  });
+
   await t.test('a failed server keeps its unterminated stdout diagnostic separate from stderr and the exit status', () => {
     const output = execFileSync(executable, ['--partial-diagnostic'], { cwd: dir, env, encoding: 'utf8', timeout: 5000 });
     assert.equal(output, 'alert [Retry, Cancel]\n');
