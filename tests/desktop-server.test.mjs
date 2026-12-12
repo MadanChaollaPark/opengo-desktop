@@ -374,6 +374,14 @@ test('the launcher handles failures, reveals the log, and offers About, Retry, O
     assert.match(message, /permission to listen on 127\.0\.0\.1.*Retry/);
   });
 
+  await t.test('Retry explains when the loopback address is unavailable', t => {
+    const { launchFailure } = portFixture(t);
+    const message = launchFailure('--loopback-unavailable', {
+      OPENGO_DESKTOP_PORT: '17471', FREE_PORT: '17472', BIND_ERROR: 'EADDRNOTAVAIL', ERROR_SYSCALL: 'listen',
+    });
+    assert.match(message, /127\.0\.0\.1 is unavailable.*loopback.*Retry/);
+  });
+
   await t.test('Retry identifies an unwritable data folder even when no log can be created', t => {
     const { cwd, resources, server, launchFailure } = startupFixture(t);
     const folder = join(cwd, 'Library/Application Support/OpenGo Desktop');
@@ -717,6 +725,15 @@ test('listen permission errors signal the launcher without retrying or losing th
     assert.match(child.stderr, new RegExp(code));
     assert.equal(child.stdout, 'bind 127.0.0.1 17471\n');
   }
+});
+
+test('an unavailable listen address signals the launcher without trying more ports', t => {
+  const env = { FREE_PORT: '17481', BIND_ERROR: 'EADDRNOTAVAIL' };
+  const child = launch(t, { ...env, ERROR_SYSCALL: 'listen' });
+  assert.equal(child.status, constants.errno.EADDRNOTAVAIL, child.stderr);
+  assert.match(child.stderr, /EADDRNOTAVAIL/);
+  assert.equal(child.stdout, 'bind 127.0.0.1 17471\n');
+  assert.equal(launch(t, { ...env, ERROR_SYSCALL: 'connect' }).status, 1);
 });
 
 test('other bind errors fail immediately without reporting a port conflict', t => {

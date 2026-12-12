@@ -840,6 +840,12 @@ if CommandLine.arguments.contains("--listen-denied") {
     exit(0)
 }
 
+if CommandLine.arguments.contains("--loopback-unavailable") {
+    let launcher = Launcher()
+    launcher.checkServerExit(expectedStatus: EADDRNOTAVAIL)
+    exit(0)
+}
+
 if CommandLine.arguments.contains("--blocked-data-folder") {
     try Launcher().checkBlockedDataFolder()
     exit(0)

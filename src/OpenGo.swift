@@ -453,6 +453,9 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         } else if address == nil && process.terminationStatus == EACCES {
             message = "macOS denied OpenGo permission to listen on 127.0.0.1. " +
                 "Check whether security software or a device policy blocks local servers, then choose Retry."
+        } else if address == nil && process.terminationStatus == EADDRNOTAVAIL {
+            message = "The local address 127.0.0.1 is unavailable. " +
+                "Check that your Mac’s loopback interface is enabled, then choose Retry."
         } else if address == nil && process.terminationStatus == EADDRINUSE {
             if let busyPorts {
                 let first = busyPorts.lowerBound, last = busyPorts.upperBound
