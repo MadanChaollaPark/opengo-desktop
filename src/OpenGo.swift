@@ -11,6 +11,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var lifetimePipe: Pipe?
     private var readyPipe: Pipe?
     private var logFile: FileHandle?
+    private var idleLog: FileHandle?
     private var startupOutput = Data()
     private var streamingDiagnostic = false
     private var address: URL?
@@ -133,6 +134,11 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             }
         }
         try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
+        defer {
+            // Release the previous lock if this attempt switched logs or couldn't log.
+            if idleLog !== logFile { try? idleLog?.close() }
+            idleLog = nil
+        }
         for log in candidates {
             if let attributes = try? FileManager.default.attributesOfItem(atPath: log.path),
                 attributes[.type] as? FileAttributeType != .typeRegular { continue }
@@ -148,7 +154,15 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         logFile = nil
     }
 
-    private func openLog(at log: URL) throws {
+    private func acquireLog(at log: URL) throws -> (file: FileHandle, created: Bool) {
+        // Reuse our own lock without giving a competing launcher a chance to
+        // truncate the log. It may have moved between the two candidate paths.
+        var info = stat()
+        if let file = idleLog, lstat(log.path, &info) == 0,
+            info.st_mode & S_IFMT == S_IFREG, LogIdentity(info) == currentLog?.identity {
+            guard access(log.path, W_OK) == 0 else { throw CocoaError(.fileWriteNoPermission) }
+            return (file, false)
+        }
         // Skip a log held by another running copy before truncating or appending.
         // O_NONBLOCK lets the launcher try the fallback immediately.
         let flags = O_WRONLY | O_NOFOLLOW | O_EXLOCK | O_NONBLOCK | O_CLOEXEC
@@ -159,19 +173,23 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             fd = Darwin.open(log.path, flags | O_CREAT | O_EXCL, 0o600)
         }
         guard fd >= 0 else { throw CocoaError(.fileWriteUnknown) }
+        return (FileHandle(fileDescriptor: fd, closeOnDealloc: true), missing)
+    }
+
+    private func openLog(at log: URL) throws {
+        let (file, created) = try acquireLog(at: log)
         // Check the opened file before truncating or appending. A regular log can
         // be a hard link to another file, even if the path looked safe earlier.
-        let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         var info = stat()
-        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1 else {
+        guard fstat(file.fileDescriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1 else {
             throw CocoaError(.fileWriteUnknown)
         }
         let identity = LogIdentity(info)
         // A session log may have moved between the primary and fallback paths.
-        if !missing && sessionLogFiles.contains(identity) {
+        if !created && sessionLogFiles.contains(identity) {
             try file.seekToEnd()
             try file.write(contentsOf: Data("\n--- Restarting local server ---\n".utf8))
-        } else if !missing {
+        } else if !created {
             guard initialLogs?[log] == identity else { throw CocoaError(.fileWriteUnknown) }
             try file.truncate(atOffset: 0)
         }
@@ -225,7 +243,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                         "Reinstall OpenGo from the disk image."
                 }
                 try? logFile?.write(contentsOf: Data((message + "\n").utf8))
-                clearServer()
+                clearServer(keepLogLocked: true)
                 guard showError(message, actionTitle: "Retry") else { return }
             }
         }
@@ -441,7 +459,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let pending = startupOutput.isEmpty ? "" : String(decoding: startupOutput, as: UTF8.self) + "\n"
         startupOutput = Data()
         try? logFile?.write(contentsOf: Data("\n\(pending)\(message)\n".utf8))
-        clearServer()
+        clearServer(keepLogLocked: true)
         if showError(message, actionTitle: "Retry") && server == nil {
             showOpenGo()
         }
@@ -452,12 +470,17 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         lifetimePipe = nil
     }
 
-    private func clearServer() {
+    private func clearServer(keepLogLocked: Bool = false) {
         readyPipe?.fileHandleForReading.readabilityHandler = nil
         try? readyPipe?.fileHandleForReading.close()
         closeLifetimePipe()
         if !startupOutput.isEmpty { writeDiagnostic(startupOutput) }
-        try? logFile?.close()
+        // The alert and Finder still refer to this log after Cancel.
+        if keepLogLocked, let logFile {
+            idleLog = logFile
+        } else {
+            try? logFile?.close()
+        }
         readyPipe = nil
         logFile = nil
         server = nil

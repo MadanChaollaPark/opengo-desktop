@@ -215,6 +215,36 @@ extension Launcher {
         precondition(availableLog == fallback)
     }
 
+    func checkIdleLog() throws {
+        let files = FileManager.default
+        let root = URL(fileURLWithPath: files.currentDirectoryPath, isDirectory: true)
+        let support = root.appendingPathComponent("Library/Application Support/OpenGo Desktop")
+        precondition(files.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].path
+            == support.deletingLastPathComponent().path)
+        Bundle.testRoot = root
+        func failAndCancel() {
+            showOpenGo()
+            if let child = server { waitForExitHandling(child) }
+            print(availableLog?.lastPathComponent ?? "no log")
+        }
+        failAndCancel()
+
+        if CommandLine.arguments.contains("--link-idle-log") {
+            try files.linkItem(at: support.appendingPathComponent("server.log"),
+                to: root.appendingPathComponent("snapshot"))
+            failAndCancel()
+            return
+        }
+
+        // Another copy starts while this launcher is idle after Cancel.
+        let other = Launcher()
+        try other.prepareServerDirectory(support)
+        try other.logFile?.write(contentsOf: Data("other server\n".utf8))
+        print(other.availableLog?.lastPathComponent ?? "no log")
+        failAndCancel()
+        other.clearServer()
+    }
+
     func checkConcurrentLogs() throws {
         let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
         let second = Launcher()
@@ -786,6 +816,11 @@ if CommandLine.arguments.contains("--retry-launch") {
 
 if CommandLine.arguments.contains("--replaced-log-retry") {
     try Launcher().checkReplacedLogRetry()
+    exit(0)
+}
+
+if CommandLine.arguments.contains("--idle-log") {
+    try Launcher().checkIdleLog()
     exit(0)
 }
 

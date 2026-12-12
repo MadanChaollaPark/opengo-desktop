@@ -459,6 +459,38 @@ test('the launcher handles failures, reveals the log, and offers About, Retry, O
       'first failure\n--- Restarting local server ---\nsecond failure');
   });
 
+  for (const failure of ['missing helper', 'server exit']) {
+    await t.test(`another launcher preserves the log between Cancel and reopen after ${failure}`, t => {
+      const { cwd, resources } = startupFixture(t);
+      if (failure === 'missing helper') rmSync(join(cwd, 'Contents/Helpers/node'));
+      else writeFileSync(join(resources, 'desktop-server.cjs'), "console.error('server detail'); process.exit(7);");
+      const output = execFileSync(executable, ['--idle-log'], {
+        cwd, env: { ...env, TMPDIR: cwd, HOME: cwd, CFFIXED_USER_HOME: cwd }, encoding: 'utf8', timeout: 5000,
+      });
+      assert.equal(output, 'alert [Retry, Cancel]\nserver.log\nserver-fallback.log\nalert [Retry, Cancel]\nserver.log\n');
+      const folder = join(cwd, 'Library/Application Support/OpenGo Desktop');
+      assert.equal(readFileSync(join(folder, 'server-fallback.log'), 'utf8'), 'other server\n');
+      const attempts = readFileSync(join(folder, 'server.log'), 'utf8').split('\n--- Restarting local server ---\n');
+      assert.equal(attempts.length, 2);
+      for (const attempt of attempts) {
+        if (failure === 'missing helper') assert.match(attempt, /bundled Node\.js helper/);
+        else assert.equal(attempt, 'server detail\n\nThe local server exited with status 7.\n');
+      }
+    });
+  }
+
+  await t.test('reopen leaves a log hard-linked after Cancel untouched', t => {
+    const { cwd, resources } = startupFixture(t);
+    writeFileSync(join(resources, 'desktop-server.cjs'), 'process.exit(7);');
+    const output = execFileSync(executable, ['--idle-log', '--link-idle-log'], {
+      cwd, env: { ...env, TMPDIR: cwd, HOME: cwd, CFFIXED_USER_HOME: cwd }, encoding: 'utf8', timeout: 5000,
+    });
+    assert.equal(output, 'alert [Retry, Cancel]\nserver.log\nalert [Retry, Cancel]\nserver-fallback.log\n');
+    const detail = '\nThe local server exited with status 7.\n';
+    assert.equal(readFileSync(join(cwd, 'snapshot'), 'utf8'), detail);
+    assert.equal(readFileSync(join(cwd, 'Library/Application Support/OpenGo Desktop/server-fallback.log'), 'utf8'), detail);
+  });
+
   await t.test('concurrent launchers leave active logs intact and retry without blocking', t => {
     const cwd = testDirectory(t);
     const output = execFileSync(executable, ['--concurrent-logs'], {
