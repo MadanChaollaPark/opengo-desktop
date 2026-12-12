@@ -70,11 +70,16 @@ extension Launcher {
         let helper = root.appendingPathComponent("Contents/Helpers/node")
         try files.createDirectory(at: helper.deletingLastPathComponent(), withIntermediateDirectories: true)
 
-        // Repair the missing executable while the first launch error is on screen.
+        // Restore the missing helper, then repair its missing execute permission.
         NSAlert.onPresentation = {
-            NSAlert.onPresentation = nil
             precondition(self.server == nil && self.logFile == nil)
-            try! files.createSymbolicLink(at: helper, withDestinationURL: URL(fileURLWithPath: "/usr/bin/true"))
+            print(NSAlert.lastMessage.prefix { $0 != "\n" })
+            if files.fileExists(atPath: helper.path) {
+                NSAlert.onPresentation = nil
+                try! files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: helper.path)
+            } else {
+                try! Data("#!/bin/sh\nexit 0\n".utf8).write(to: helper)
+            }
             return .alertFirstButtonReturn
         }
         startServer()

@@ -139,7 +139,11 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 try launchServer()
                 return
             } catch {
-                let message = "The local server could not start. \(error.localizedDescription)"
+                var message = "The local server could not start. \(error.localizedDescription)"
+                if let helper = server?.executableURL, !FileManager.default.isExecutableFile(atPath: helper.path) {
+                    message += " OpenGo’s bundled Node.js helper is missing or cannot run. " +
+                        "Reinstall OpenGo from the disk image."
+                }
                 try? logFile?.write(contentsOf: Data((message + "\n").utf8))
                 clearServer()
                 guard showError(message, actionTitle: "Retry") else { return }
