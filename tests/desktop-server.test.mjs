@@ -63,11 +63,12 @@ test('the launcher handles failures, reveals the log, and offers About, Retry, O
       'stderr detail\nLoading…\nThe local server exited with status 7.\n');
   });
 
-  await t.test('a split CRLF diagnostic does not hide an LF or CRLF readiness line', () => {
+  await t.test('a split CRLF diagnostic does not hide an LF or CRLF readiness line', t => {
+    const cwd = testDirectory(t);
     for (const args of [['--ready-lines'], ['--ready-lines', '--crlf']]) {
-      const output = execFileSync(executable, args, { cwd: dir, env, encoding: 'utf8', timeout: 5000 });
+      const output = execFileSync(executable, args, { cwd, env, encoding: 'utf8', timeout: 5000 });
       assert.equal(output, 'http://127.0.0.1:17472/\nclear clipboard\ncopy http://127.0.0.1:17472/\n');
-      assert.equal(readFileSync(join(dir, 'startup.log'), 'utf8'), 'Starting…\n');
+      assert.equal(readFileSync(join(cwd, 'server.log'), 'utf8'), 'Starting…\n');
     }
   });
 
@@ -161,6 +162,45 @@ test('the launcher handles failures, reveals the log, and offers About, Retry, O
     assert.equal(output, 'enabled false, selections 0\nalert []\nServer stopped\n');
     assert.equal(readFileSync(join(cwd, 'replacement'), 'utf8'), 'unrelated');
     assert.equal(readFileSync(join(cwd, 'server.log'), 'utf8'), 'server detail');
+  });
+
+  for (const existing of [false, true]) {
+    await t.test(`Retry preserves a replacement primary and a ${existing ? 'replaced' : 'new'} unused fallback`, t => {
+      const cwd = testDirectory(t);
+      if (existing) writeFileSync(join(cwd, 'server-fallback.log'), 'previous session');
+      const output = execFileSync(executable, ['--replaced-log-retry', '--new-fallback'], {
+        cwd, env: { ...env, TMPDIR: cwd, HOME: cwd, CFFIXED_USER_HOME: cwd }, encoding: 'utf8', timeout: 5000,
+      });
+      assert.equal(readFileSync(join(cwd, 'server-fallback.log'), 'utf8'), 'unrelated fallback');
+      assert.equal(readFileSync(join(cwd, 'server.log'), 'utf8'), 'unrelated');
+      assert.equal(readFileSync(join(cwd, 'saved'), 'utf8'), 'first failure');
+      if (existing) assert.equal(readFileSync(join(cwd, 'old-fallback'), 'utf8'), 'previous session');
+      assert.equal(output, 'no log\n');
+    });
+  }
+
+  await t.test('Retry leaves a replacement log untouched and can recreate a missing fallback', t => {
+    const cwd = testDirectory(t);
+    writeFileSync(join(cwd, 'server-fallback.log'), 'previous session');
+    execFileSync(executable, ['--replaced-log-retry'], {
+      cwd, env: { ...env, TMPDIR: cwd, HOME: cwd, CFFIXED_USER_HOME: cwd }, timeout: 5000,
+    });
+    assert.equal(readFileSync(join(cwd, 'server.log'), 'utf8'), 'unrelated');
+    assert.equal(readFileSync(join(cwd, 'saved'), 'utf8'), 'first failure');
+    assert.equal(readFileSync(join(cwd, 'replacement'), 'utf8'), 'also unrelated');
+    assert.equal(readFileSync(join(cwd, 'fresh'), 'utf8'), 'fourth failure');
+    assert.equal(readFileSync(join(cwd, 'server-fallback.log'), 'utf8'),
+      'second failure\n--- Restarting local server ---\nfifth failure');
+  });
+
+  await t.test('Retry preserves diagnostics when the primary log moves to the fallback path', t => {
+    const cwd = testDirectory(t);
+    execFileSync(executable, ['--replaced-log-retry', '--move-to-fallback'], {
+      cwd, env: { ...env, TMPDIR: cwd, HOME: cwd, CFFIXED_USER_HOME: cwd }, timeout: 5000,
+    });
+    assert.equal(readFileSync(join(cwd, 'server.log'), 'utf8'), 'unrelated');
+    assert.equal(readFileSync(join(cwd, 'server-fallback.log'), 'utf8'),
+      'first failure\n--- Restarting local server ---\nsecond failure');
   });
 
   await t.test('launch and retry never truncate or append to hard-linked files', t => {

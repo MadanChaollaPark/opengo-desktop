@@ -11,9 +11,21 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var address: URL?
     private var startupTimedOut = false
     private var quitting = false
-    private var currentLog: (url: URL, device: dev_t, inode: ino_t)?
-    // Most recently used first, even across attempts that couldn't open either log.
-    private var sessionLogs: [URL] = []
+
+    private struct LogIdentity: Hashable {
+        let device: dev_t
+        let inode: ino_t
+
+        init(_ info: stat) {
+            device = info.st_dev
+            inode = info.st_ino
+        }
+    }
+
+    private var currentLog: (url: URL, identity: LogIdentity)?
+    private var initialLogs: [URL: LogIdentity]?
+    private var lastLogPath: URL?
+    private var sessionLogFiles: Set<LogIdentity> = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = makeMenu()
@@ -58,8 +70,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // A replacement can take the log's name even after the server exits.
         var info = stat()
         guard let log = currentLog, lstat(log.url.path, &info) == 0,
-            info.st_mode & S_IFMT == S_IFREG,
-            info.st_dev == log.device, info.st_ino == log.inode else { return nil }
+            info.st_mode & S_IFMT == S_IFREG, LogIdentity(info) == log.identity else { return nil }
         return log.url
     }
 
@@ -99,11 +110,23 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         return bar
     }
 
-    private func openServerLog(in support: URL) {
+    private func prepareServerDirectory(_ support: URL) throws {
         let primary = support.appendingPathComponent("server.log")
         let fallback = support.appendingPathComponent("server-fallback.log")
         // Keep retries together even if the preferred path becomes available again.
-        let candidates = sessionLogs.first == fallback ? [fallback, primary] : [primary, fallback]
+        let candidates = lastLogPath == fallback ? [fallback, primary] : [primary, fallback]
+        // Snapshot both paths once, even if the directory is blocked or the fallback
+        // isn't needed until a later attempt. A file appearing on Retry isn't an old log.
+        if initialLogs == nil {
+            initialLogs = [:]
+            for log in candidates {
+                var info = stat()
+                if lstat(log.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1 {
+                    initialLogs?[log] = LogIdentity(info)
+                }
+            }
+        }
+        try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
         for log in candidates {
             if let attributes = try? FileManager.default.attributesOfItem(atPath: log.path),
                 attributes[.type] as? FileAttributeType != .typeRegular { continue }
@@ -120,26 +143,34 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     private func openLog(at log: URL) throws {
-        // Only truncate a previous session's log, never a file used earlier this session.
-        let restarting = sessionLogs.contains(log) && FileManager.default.fileExists(atPath: log.path)
+        let flags = O_WRONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC
+        var fd = Darwin.open(log.path, flags)
+        let missing = fd < 0 && errno == ENOENT
+        if missing {
+            // Only treat a missing log as fresh if we created it ourselves.
+            fd = Darwin.open(log.path, flags | O_CREAT | O_EXCL, 0o600)
+        }
+        guard fd >= 0 else { throw CocoaError(.fileWriteUnknown) }
         // Check the opened file before truncating or appending. A regular log can
         // be a hard link to another file, even if the path looked safe earlier.
-        let fd = Darwin.open(log.path, O_WRONLY | O_CREAT | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, 0o600)
-        guard fd >= 0 else { throw CocoaError(.fileWriteUnknown) }
         let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         var info = stat()
         guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1 else {
             throw CocoaError(.fileWriteUnknown)
         }
-        if restarting {
+        let identity = LogIdentity(info)
+        // A session log may have moved between the primary and fallback paths.
+        if !missing && sessionLogFiles.contains(identity) {
             try file.seekToEnd()
             try file.write(contentsOf: Data("\n--- Restarting local server ---\n".utf8))
-        } else {
+        } else if !missing {
+            guard initialLogs?[log] == identity else { throw CocoaError(.fileWriteUnknown) }
             try file.truncate(atOffset: 0)
         }
         logFile = file
-        currentLog = (log, info.st_dev, info.st_ino)
-        sessionLogs = [log] + sessionLogs.filter { $0 != log }
+        currentLog = (log, identity)
+        sessionLogFiles.insert(identity)
+        lastLogPath = log
     }
 
     private func startServer() {
@@ -173,8 +204,7 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             showError("The app bundle is missing its resources.")
             return
         }
-        try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
-        openServerLog(in: support)
+        try prepareServerDirectory(support)
 
         let helpers = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers", isDirectory: true)
         let process = Process()

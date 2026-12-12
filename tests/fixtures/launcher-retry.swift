@@ -134,20 +134,67 @@ extension Launcher {
         print("retried")
     }
 
+    func checkReplacedLogRetry() throws {
+        let files = FileManager.default
+        let root = URL(fileURLWithPath: files.currentDirectoryPath, isDirectory: true)
+        let primary = root.appendingPathComponent("server.log")
+        let fallback = root.appendingPathComponent("server-fallback.log")
+
+        func attempt(_ detail: String) throws {
+            try prepareServerDirectory(root)
+            try logFile?.write(contentsOf: Data(detail.utf8))
+            clearServer()
+        }
+
+        try attempt("first failure")
+        let movedToFallback = CommandLine.arguments.contains("--move-to-fallback")
+        try files.moveItem(at: primary, to: movedToFallback ? fallback : root.appendingPathComponent("saved"))
+        try Data("unrelated".utf8).write(to: primary)
+        if CommandLine.arguments.contains("--new-fallback") {
+            if files.fileExists(atPath: fallback.path) {
+                try files.moveItem(at: fallback, to: root.appendingPathComponent("old-fallback"))
+            }
+            try Data("unrelated fallback".utf8).write(to: fallback, options: .withoutOverwriting)
+            try attempt("second failure")
+            print(availableLog == nil ? "no log" : "log available")
+            return
+        }
+        try attempt("second failure")
+        precondition(availableLog == fallback)
+        if movedToFallback { return }
+
+        // Replacing both logs must not make the launcher forget the first replacement.
+        try files.moveItem(at: fallback, to: root.appendingPathComponent("saved-fallback"))
+        try Data("also unrelated".utf8).write(to: fallback)
+        try attempt("third failure")
+        precondition(availableLog == nil)
+
+        // Once the fallback path is free, a retry can create a fresh file there.
+        try files.moveItem(at: fallback, to: root.appendingPathComponent("replacement"))
+        try attempt("fourth failure")
+        precondition(availableLog == fallback)
+
+        // Restoring the older fallback must still resume that file's history.
+        try files.moveItem(at: fallback, to: root.appendingPathComponent("fresh"))
+        try files.moveItem(at: root.appendingPathComponent("saved-fallback"), to: fallback)
+        try attempt("fifth failure")
+        precondition(availableLog == fallback)
+    }
+
     func checkLinkedLogs() throws {
         let files = FileManager.default
         let root = URL(fileURLWithPath: files.currentDirectoryPath, isDirectory: true)
         let saved = root.appendingPathComponent("saved")
         try Data("keep me".utf8).write(to: saved)
         try files.linkItem(at: saved, to: root.appendingPathComponent("server.log"))
-        openServerLog(in: root)
+        try prepareServerDirectory(root)
         try logFile?.write(contentsOf: Data("first failure".utf8))
         clearServer()
 
         // The fallback used on the first attempt now has another name too.
         guard let firstLog = availableLog else { preconditionFailure("Expected a fallback log") }
         try files.linkItem(at: firstLog, to: root.appendingPathComponent("snapshot"))
-        openServerLog(in: root)
+        try prepareServerDirectory(root)
         precondition(logFile == nil && currentLog == nil)
     }
 
@@ -228,12 +275,13 @@ extension Launcher {
     }
 
     func checkRetryLog() throws {
-        let log = URL(fileURLWithPath: "server.log")
+        let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
+        let log = root.appendingPathComponent("server.log")
         try Data("previous session".utf8).write(to: log)
         let item = makeMenu().items.first!.submenu!.item(withTitle: "Show Server Log in Finder")!
         precondition(!validateMenuItem(item))
         for detail in ["first failure", "second failure", "server ready"] {
-            try openLog(at: log)
+            try prepareServerDirectory(root)
             precondition(validateMenuItem(item))
             try logFile?.write(contentsOf: Data(detail.utf8))
             clearServer()
@@ -376,7 +424,7 @@ extension Launcher {
             clearServer()
             child.waitUntilExit()
         }
-        try openLog(at: URL(fileURLWithPath: "startup.log"))
+        try prepareServerDirectory(URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true))
         // Pipe reads can split a UTF-8 character or a CRLF pair.
         let detail = Data("Starting…".utf8)
         receive(detail.dropLast(), from: child)
@@ -534,6 +582,11 @@ if CommandLine.arguments.contains("--blocked-data-folder") {
 
 if CommandLine.arguments.contains("--retry-launch") {
     try Launcher().checkLaunchRecovery()
+    exit(0)
+}
+
+if CommandLine.arguments.contains("--replaced-log-retry") {
+    try Launcher().checkReplacedLogRetry()
     exit(0)
 }
 
