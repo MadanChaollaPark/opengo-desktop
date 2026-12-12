@@ -65,6 +65,8 @@ test('the launcher reports server exits, offers About and Retry, and opens or co
     'http://127.0.0.1:17472/',
     'reopen',
     'http://127.0.0.1:17472/',
+    'clear clipboard', // Copy Address from the menu while browser opens work.
+    'copy http://127.0.0.1:17472/',
     'http://127.0.0.1:17472/',
     'alert [Copy Address, Cancel]', // Cancel keeps the clipboard intact.
     'http://127.0.0.1:17472/',

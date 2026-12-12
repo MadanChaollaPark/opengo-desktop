@@ -1,7 +1,7 @@
 import AppKit
 import Darwin
 
-final class Launcher: NSObject, NSApplicationDelegate {
+final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private static let startupTimeout = 30
     private var server: Process?
     private var lifetimePipe: Pipe?
@@ -23,25 +23,37 @@ final class Launcher: NSObject, NSApplicationDelegate {
         return false
     }
 
+    private var liveAddress: URL? {
+        // The child can exit before its cleanup runs on the main queue.
+        guard !quitting, server?.isRunning == true else { return nil }
+        return address
+    }
+
     @objc private func showOpenGo() {
-        guard !quitting else { return }
-        if let address {
-            // The child can exit before its cleanup runs on the main queue.
-            guard let server, server.isRunning else { return }
+        if let address = liveAddress, let server {
             if !NSWorkspace.shared.open(address) {
                 let message = "OpenGo is running, but macOS could not open the browser. " +
                     "Copy this address and paste it into your browser.\n\n\(address.absoluteString)"
-                guard showError(message, actionTitle: "Copy Address"),
-                    !quitting, self.server === server, server.isRunning else { return }
-                let clipboard = NSPasteboard.general
-                clipboard.clearContents()
-                if !clipboard.setString(address.absoluteString, forType: .string) {
-                    showError("Could not copy the address. Enter it in your browser manually.\n\n\(address.absoluteString)")
+                if showError(message, actionTitle: "Copy Address"), self.server === server {
+                    copyAddress()
                 }
             }
-        } else if server == nil {
+        } else if !quitting && server == nil {
             startServer()
         }
+    }
+
+    @objc private func copyAddress() {
+        guard let address = liveAddress else { return }
+        let clipboard = NSPasteboard.general
+        clipboard.clearContents()
+        if !clipboard.setString(address.absoluteString, forType: .string) {
+            showError("Could not copy the address. Enter it in your browser manually.\n\n\(address.absoluteString)")
+        }
+    }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        menuItem.action != #selector(copyAddress) || liveAddress != nil
     }
 
     private func makeMenu() -> NSMenu {
@@ -55,6 +67,9 @@ final class Launcher: NSObject, NSApplicationDelegate {
         let show = NSMenuItem(title: "Open OpenGo", action: #selector(showOpenGo), keyEquivalent: "o")
         show.target = self
         menu.addItem(show)
+        let copy = NSMenuItem(title: "Copy Address", action: #selector(copyAddress), keyEquivalent: "")
+        copy.target = self
+        menu.addItem(copy)
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit OpenGo", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         app.submenu = menu

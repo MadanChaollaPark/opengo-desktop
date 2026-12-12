@@ -125,6 +125,13 @@ extension Launcher {
     }
 
     func checkRetry() throws {
+        let menu = makeMenu().items.first!.submenu!
+        let copy = menu.item(withTitle: "Copy Address")!
+        precondition(copy.target === self && copy.action == #selector(copyAddress))
+        precondition(validateMenuItem(menu.item(withTitle: "Open OpenGo")!))
+        precondition(!validateMenuItem(copy))
+        copyAddress()
+
         let previous = Process()
         previous.executableURL = URL(fileURLWithPath: "/bin/sh")
         previous.arguments = ["-c", "exit \(EADDRINUSE)"]
@@ -160,6 +167,8 @@ extension Launcher {
         receive(stale, from: previous)
         receive(Data("OPENGO_RE".utf8), from: current)
         receive(Data("late fragment".utf8), from: previous)
+        precondition(!validateMenuItem(copy))
+        copyAddress()
         receive(Data("ADY http://127.0.0.1:17472/\n".utf8), from: current)
         startupDeadlineReached(current)
         precondition(!startupTimedOut && current.isRunning)
@@ -167,6 +176,10 @@ extension Launcher {
         // A menu or Dock reopen should work until Quit begins.
         print("reopen")
         showOpenGo()
+
+        // Copy the actual fallback URL without opening another browser tab.
+        precondition(validateMenuItem(copy))
+        copyAddress()
 
         // Failed browser opens must leave the clipboard alone unless Copy is chosen.
         NSWorkspace.canOpen = false
@@ -180,6 +193,8 @@ extension Launcher {
         print("quitting")
         quitting = true
         showOpenGo()
+        precondition(!validateMenuItem(copy))
+        copyAddress()
 
         // Also exercise an unexpected exit before serverExited runs on the main queue.
         quitting = false
@@ -187,6 +202,8 @@ extension Launcher {
         current.waitUntilExit()
         print("exited")
         showOpenGo()
+        precondition(!validateMenuItem(copy))
+        copyAddress()
         NSAlert.response = .alertFirstButtonReturn
         serverExited(current)
     }
