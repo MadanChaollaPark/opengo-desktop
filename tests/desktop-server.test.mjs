@@ -35,7 +35,7 @@ test('the launcher type-checks against macOS process and errno APIs', { skip: pr
   ], { env: { ...process.env, TMPDIR: dir, HOME: dir }, stdio: 'pipe' });
 });
 
-test('the launcher offers About OpenGo and only opens the browser for a live retry after timeout', { skip: process.platform !== 'darwin' }, t => {
+test('the launcher offers About OpenGo, handles Cancel and Retry, and only opens live servers', { skip: process.platform !== 'darwin' }, t => {
   const dir = testDirectory(t);
   const env = { ...process.env, TMPDIR: dir, HOME: dir };
   // Compile the fixture in the same file for private access, removing only the app entry point.
@@ -52,11 +52,16 @@ test('the launcher offers About OpenGo and only opens the browser for a live ret
   const [aboutAction, ...events] = output.trim().split('\n');
   assert.equal(aboutAction, 'orderFrontStandardAboutPanel:');
   assert.deepEqual(events, [
+    'alert [Retry, Cancel]', // Cancel after port exhaustion.
+    'alert [Retry, Cancel]', // Cancel the timeout.
     'http://127.0.0.1:17472/',
     'reopen',
     'http://127.0.0.1:17472/',
     'quitting',
     'exited',
+    'alert [Retry, Cancel]', // Retry after an unexpected exit.
+    'retry',
+    'alert []', // Missing resources on retry must not cause recursive retries.
   ]);
 });
 

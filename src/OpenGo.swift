@@ -145,13 +145,17 @@ final class Launcher: NSObject, NSApplicationDelegate {
         clearServer()
         if quitting {
             NSApp.reply(toApplicationShouldTerminate: true)
-        } else if timedOut {
-            showError("The local server did not respond within \(Self.startupTimeout) seconds. Choose Open OpenGo from the app menu to try again.")
-        } else if portsBusy {
-            showError("All local ports OpenGo tried are in use. Quit any other copy of OpenGo or free a port listed in the log, then choose Open OpenGo from the app menu to retry.")
-        } else {
-            showError("The local server quit (status \(process.terminationStatus)). Use Open OpenGo in the app menu to try again.")
+            return
         }
+        let message: String
+        if timedOut {
+            message = "The local server did not respond within \(Self.startupTimeout) seconds."
+        } else if portsBusy {
+            message = "All local ports OpenGo tried are in use. Quit any other copy of OpenGo or free a port listed in the log before retrying."
+        } else {
+            message = "The local server quit (status \(process.terminationStatus))."
+        }
+        showError(message, canRetry: true)
     }
 
     private func clearServer() {
@@ -168,7 +172,7 @@ final class Launcher: NSObject, NSApplicationDelegate {
         startupOutput = ""
     }
 
-    private func showError(_ message: String) {
+    private func showError(_ message: String, canRetry: Bool = false) {
         let alert = NSAlert()
         alert.messageText = "OpenGo"
         if let logURL {
@@ -177,8 +181,15 @@ final class Launcher: NSObject, NSApplicationDelegate {
             alert.informativeText = message
         }
         alert.alertStyle = .warning
+        if canRetry {
+            alert.addButton(withTitle: "Retry")
+            alert.addButton(withTitle: "Cancel")
+        }
         NSApp.activate(ignoringOtherApps: true)
-        alert.runModal()
+        let response = alert.runModal()
+        if canRetry && response == .alertFirstButtonReturn && server == nil {
+            showOpenGo()
+        }
     }
 
     private func stopServer(_ server: Process) {

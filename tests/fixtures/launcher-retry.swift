@@ -7,6 +7,37 @@ struct NSWorkspace {
     }
 }
 
+// Exercise the launcher's modal choices without displaying UI.
+struct TestApplication {
+    var mainMenu: NSMenu?
+    func activate(ignoringOtherApps: Bool) {}
+    func reply(toApplicationShouldTerminate: Bool) {}
+}
+var NSApp = TestApplication()
+
+final class NSAlert {
+    static var response = NSApplication.ModalResponse.alertSecondButtonReturn
+    var messageText = ""
+    var informativeText = ""
+    var alertStyle = AppKit.NSAlert.Style.warning
+    var buttons: [String] = []
+    func addButton(withTitle title: String) { buttons.append(title) }
+    func runModal() -> NSApplication.ModalResponse {
+        print("alert [\(buttons.joined(separator: ", "))]")
+        return buttons.isEmpty ? .alertFirstButtonReturn : Self.response
+    }
+}
+
+// Stop a real retry at resource lookup, before it can touch Application Support.
+struct Bundle {
+    static let main = Bundle()
+    var resourceURL: URL? {
+        print("retry")
+        return nil
+    }
+    var bundleURL: URL { fatalError("unexpected helper lookup") }
+}
+
 extension Launcher {
     func aboutAction() -> String {
         let menu = makeMenu().items.first?.submenu
@@ -28,7 +59,8 @@ extension Launcher {
 
     func checkRetry() throws {
         let previous = Process()
-        previous.executableURL = URL(fileURLWithPath: "/usr/bin/true")
+        previous.executableURL = URL(fileURLWithPath: "/bin/sh")
+        previous.arguments = ["-c", "exit \(EADDRINUSE)"]
         previous.environment = [:]
         server = previous
         try previous.run()
@@ -36,7 +68,7 @@ extension Launcher {
         let stale = Data("OPENGO_READY http://127.0.0.1:17471/\n".utf8)
         // A queued read can run on either side of the termination callback.
         receive(stale, from: previous)
-        clearServer()
+        serverExited(previous)
         receive(stale, from: previous)
 
         // Drive the deadline directly so a silent launch doesn't cost the test 30 seconds.
@@ -47,7 +79,9 @@ extension Launcher {
         precondition(address == nil)
         silent.waitUntilExit()
         precondition(silent.terminationStatus == SIGTERM)
-        clearServer()
+        // Cancel leaves the launcher idle for a later manual restart.
+        serverExited(silent)
+        precondition(server == nil && !startupTimedOut)
 
         let current = try startSilentServer()
         defer { clearServer() }
@@ -74,6 +108,8 @@ extension Launcher {
         current.waitUntilExit()
         print("exited")
         showOpenGo()
+        NSAlert.response = .alertFirstButtonReturn
+        serverExited(current)
     }
 }
 
