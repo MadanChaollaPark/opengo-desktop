@@ -15,6 +15,7 @@ static HWND mainWindow, statusLine, openButton;
 static HANDLE server, lifetime, output, job, logFile;
 static WCHAR stateDir[N], logPath[N], address[64];
 static ULONGLONG deadline;
+static size_t lineUsed;
 static BOOL testing;
 static const WCHAR className[] = L"OpenGoDesktopHost";
 
@@ -35,6 +36,11 @@ static void setPath(LPCWSTR key, LPCWSTR folder, LPCWSTR file) {
 }
 
 static void launch(void) {
+    lineUsed = 0;
+    address[0] = 0;
+    EnableWindow(openButton, FALSE);
+    SetWindowTextW(openButton, L"Open in browser");
+    SetWindowTextW(statusLine, L"Starting OpenGo...");
     WCHAR folder[N], node[N], script[N], command[2*N+16];
     DWORD len = GetModuleFileNameW(NULL, folder, N);
     if (!len || len >= N || !wcsrchr(folder, L'\\')) fatal(L"Could not find the OpenGo folder.");
@@ -70,9 +76,15 @@ static void launch(void) {
     if (!CreatePipe(&input, &lifetime, &sa, 0) || !CreatePipe(&output, &writer, &sa, 0) ||
         !SetHandleInformation(lifetime, HANDLE_FLAG_INHERIT, 0) ||
         !SetHandleInformation(output, HANDLE_FLAG_INHERIT, 0)) fatal(L"Could not create the server pipes.");
-    join(logPath, stateDir, L"server.log");
-    logFile = CreateFileW(logPath, GENERIC_WRITE, FILE_SHARE_READ, &sa, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (logFile == INVALID_HANDLE_VALUE) fatal(L"Cannot open server.log. Close other copies of OpenGo and try again.");
+    if (!logFile) {
+        join(logPath, stateDir, L"server.log");
+        logFile = CreateFileW(logPath, GENERIC_WRITE, FILE_SHARE_READ, &sa, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+        if (logFile == INVALID_HANDLE_VALUE) fatal(L"Cannot open server.log. Close other copies of OpenGo and try again.");
+    } else {
+        const char separator[] = "\n--- Restarting local server ---\n";
+        DWORD written;
+        WriteFile(logFile, separator, sizeof(separator)-1, &written, NULL);
+    }
     job = CreateJobObjectW(NULL, NULL);
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits = {0};
     limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
@@ -97,6 +109,7 @@ static void launch(void) {
     }
     CloseHandle(child.hThread);
     deadline = GetTickCount64() + 30000;
+    if (!SetTimer(mainWindow, 1, 200, NULL)) fatal(L"Could not monitor the local server.");
 }
 
 static void openBrowser(void) {
@@ -105,36 +118,62 @@ static void openBrowser(void) {
                     L"Could not open the browser", MB_OK | MB_ICONINFORMATION);
 }
 
-static void readOutput(void) {
+static void readOutput(BOOL acceptReady) {
     static char line[256];
-    static size_t used;
     DWORD available, count, written;
     char buffer[4096];
     while (PeekNamedPipe(output, NULL, 0, NULL, &available, NULL) && available &&
            ReadFile(output, buffer, min(available, sizeof(buffer)), &count, NULL) && count) {
         WriteFile(logFile, buffer, count, &written, NULL);
+        if (!acceptReady) continue;
         for (DWORD i = 0; i < count; ++i) {
             if (buffer[i] != '\n') {
-                if (used < sizeof(line) - 1) line[used++] = buffer[i];
+                if (lineUsed < sizeof(line) - 1) line[lineUsed++] = buffer[i];
                 continue;
             }
-            line[used] = 0;
+            line[lineUsed] = 0;
+            lineUsed = 0;
             const char prefix[] = "OPENGO_READY http://127.0.0.1:";
             if (!address[0] && !strncmp(line, prefix, sizeof(prefix)-1)) {
                 char *start = line + sizeof(prefix)-1, *end;
                 unsigned long port = strtoul(start, &end, 10);
-                if (!port || port > 65535 || end-start > 5 || strcmp(end, "/")) {
-                    used = 0;
-                    continue;
-                }
+                if (!port || port > 65535 || end-start > 5 || strcmp(end, "/")) continue;
                 StringCchPrintfW(address, ARRAYSIZE(address), L"http://127.0.0.1:%lu/", port);
                 SetWindowTextW(statusLine, address);
                 EnableWindow(openButton, TRUE);
                 if (!testing) openBrowser();
             }
-            used = 0;
         }
     }
+}
+
+static void stopServer(void) {
+    if (!server) return;
+    KillTimer(mainWindow, 1);
+    CloseHandle(lifetime);
+    WaitForSingleObject(server, 9000);
+    CloseHandle(job);
+    // Drain diagnostics without reopening a browser for a server that exited.
+    readOutput(FALSE);
+    CloseHandle(server);
+    CloseHandle(output);
+    server = lifetime = output = job = NULL;
+    address[0] = 0;
+}
+
+static void monitorServer(void) {
+    if (!server) return;
+    if (WaitForSingleObject(server, 0) == WAIT_TIMEOUT) {
+        readOutput(TRUE);
+        if (address[0] || GetTickCount64() < deadline) return;
+        TerminateJobObject(job, 1);
+        SetWindowTextW(statusLine, L"Startup timed out. Check the log.");
+    } else {
+        SetWindowTextW(statusLine, L"Local server stopped. Check the log.");
+    }
+    stopServer();
+    SetWindowTextW(openButton, L"Retry server");
+    EnableWindow(openButton, TRUE);
 }
 
 // The browser never supplies a program path. The user chooses a local
@@ -172,36 +211,20 @@ static void chooseClient(BOOL fox) {
 static LRESULT CALLBACK handleMessage(HWND window, UINT msg, WPARAM w, LPARAM l) {
     switch (msg) {
         case WM_TIMER:
-            readOutput();
-            if (WaitForSingleObject(server, 0) == WAIT_OBJECT_0 || (!address[0] && GetTickCount64() >= deadline)) {
-                readOutput();
-                if (WaitForSingleObject(server, 0) == WAIT_TIMEOUT) {
-                    if (address[0]) return 0;
-                    TerminateJobObject(job, 1);
-                    SetWindowTextW(statusLine, L"Startup timed out. Check the log.");
-                } else {
-                    SetWindowTextW(statusLine, L"Local server stopped. Check the log.");
-                }
-                KillTimer(window, 1);
-                address[0] = 0;
-                EnableWindow(openButton, FALSE);
-                if (testing) ExitProcess(1);
-            }
+            monitorServer();
+            if (testing && !server) ExitProcess(1);
             return 0;
         case WM_COMMAND:
-            if (LOWORD(w) == OPEN) openBrowser();
-            else if (LOWORD(w) == LOG) ShellExecuteW(window, L"open", stateDir, NULL, NULL, SW_SHOWNORMAL);
+            if (LOWORD(w) == OPEN) {
+                if (!server) launch();
+                else if (!testing) openBrowser();
+            } else if (LOWORD(w) == LOG) ShellExecuteW(window, L"open", stateDir, NULL, NULL, SW_SHOWNORMAL);
             else if (!testing && (LOWORD(w) == FOX || LOWORD(w) == WBADUK)) chooseClient(LOWORD(w) == FOX);
             else if (LOWORD(w) == QUIT) SendMessageW(window, WM_CLOSE, 0, 0);
             return 0;
         case WM_CLOSE:
-            KillTimer(window, 1);
             ShowWindow(window, SW_HIDE);
-            CloseHandle(lifetime);
-            WaitForSingleObject(server, 9000);
-            CloseHandle(job);
-            CloseHandle(server);
-            CloseHandle(output);
+            stopServer();
             CloseHandle(logFile);
             DestroyWindow(window);
             PostQuitMessage(0);
@@ -258,7 +281,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR args, int show
     control(L"BUTTON", L"WBaduk...", WS_TABSTOP, 245, 130, 105, WBADUK);
     ShowWindow(mainWindow, testing ? SW_SHOWMINNOACTIVE : show);
     launch();
-    if (!SetTimer(mainWindow, 1, 200, NULL)) fatal(L"Could not monitor the local server.");
     MSG msg;
     while (GetMessageW(&msg, NULL, 0, 0) > 0) {
         if (!IsDialogMessageW(mainWindow, &msg)) {

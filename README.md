@@ -10,6 +10,8 @@ OpenGo Desktop runs on Windows x64 and Apple Silicon Macs. It opens the local Go
 
 The first launch tests OpenCL. Tuning can take several minutes. If the test fails, OpenGo tries Eigen on the CPU. The **Log folder** button opens `%LOCALAPPDATA%\OpenGo Desktop`. This portable test build is unsigned.
 
+If the local server times out or stops unexpectedly, choose **Retry server** in the launcher. OpenGo opens the new address when it is ready. The log keeps the earlier attempts until you quit and relaunch OpenGo.
+
 ## Review a game
 
 1. Open an SGF or choose **Review finished game in Studio** after an online game.
@@ -89,7 +91,7 @@ The full OpenGo Git history in `vendor/opengo.bundle` contains the exact server 
 - Run `./scripts/build-dmg.sh` on Apple Silicon with Xcode, CMake and Ninja. It builds both engines and links the Metal backend against static Protobuf and Abseil libraries. Check `.build/metal-build.log` for build diagnostics.
 - Run `node --test tests/*.test.mjs` on the Mac build host for launcher and packaging tests.
 
-On Windows, run this in PowerShell from the checkout, pointing to the extracted folder. The test starts a minimized launcher with a fresh profile, checks real analysis and closes the launcher. Omit `-LongGame` to run only the 16-move smoke test.
+On Windows with LLVM-MinGW on PATH, `node --test tests/windows-retry.test.mjs` exercises launcher recovery with a local test server. To test the extracted package, run this in PowerShell from the checkout. The test starts a minimized launcher with a fresh profile, checks real analysis and closes the launcher. Omit `-LongGame` to run only the 16-move smoke test.
 
 ```powershell
 .\tests\verify-windows.ps1 -App C:\Games\OpenGo -LongGame

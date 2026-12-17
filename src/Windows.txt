@@ -4,6 +4,9 @@ Choose Extract All on the ZIP. Open the extracted OpenGo folder and double-click
 OpenGo.exe. Keep the window open while playing or reviewing. Quit stops the
 server and KataGo. You can move the complete folder while the app is closed.
 
+If the local server times out or stops unexpectedly, choose Retry server.
+The log keeps earlier attempts until you quit and relaunch OpenGo.
+
 No installation, administrator access, Node.js download or model download is
 needed. First launch tests OpenCL and may take several minutes to tune your
 graphics card. If that fails, OpenGo tries the bundled CPU engine. A current
