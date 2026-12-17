@@ -162,13 +162,17 @@ static void serverLine(const char *line, BOOL acceptReady) {
     }
 }
 
-static void readOutput(BOOL acceptReady) {
+static DWORD readOutput(BOOL acceptReady) {
     static char line[256];
-    DWORD available, count, written;
+    DWORD available, count, written, total = 0;
     char buffer[4096];
-    while (PeekNamedPipe(output, NULL, 0, NULL, &available, NULL) && available &&
+    // Give the message pump and shutdown deadline a turn even if the child
+    // continuously fills the pipe.
+    while (total < 256 * 1024 && PeekNamedPipe(output, NULL, 0, NULL, &available, NULL) && available &&
            ReadFile(output, buffer, min(available, sizeof(buffer)), &count, NULL) && count) {
+        total += count;
         WriteFile(logFile, buffer, count, &written, NULL);
+        if (address[0]) continue;
         for (DWORD i = 0; i < count; ++i) {
             if (buffer[i] != '\n') {
                 if (lineUsed < sizeof(line)) line[lineUsed++] = buffer[i];
@@ -182,13 +186,20 @@ static void readOutput(BOOL acceptReady) {
             lineUsed = 0;
         }
     }
+    return total;
 }
 
 static void stopServer(void) {
     if (!server) return;
     KillTimer(mainWindow, 1);
     CloseHandle(lifetime);
-    WaitForSingleObject(server, 9000);
+    // A child writing its final diagnostics can block on a full stdout pipe.
+    // Drain it while allowing the server's eight-second cleanup to finish.
+    ULONGLONG until = GetTickCount64() + 9000;
+    while (GetTickCount64() < until) {
+        DWORD drained = readOutput(FALSE);
+        if (WaitForSingleObject(server, drained ? 0 : 10) != WAIT_TIMEOUT) break;
+    }
     CloseHandle(job);
     // Drain diagnostics without reopening a browser for a server that exited.
     readOutput(FALSE);

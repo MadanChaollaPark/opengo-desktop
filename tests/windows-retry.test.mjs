@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 
 const compiler = 'x86_64-w64-mingw32-clang';
-test('Windows launcher retries failed, timed-out and crashed servers without losing the log', {
+test('Windows launcher retries failed servers and drains large shutdown logs without a forced exit', {
   skip: process.platform !== 'win32',
 }, t => {
   const build = join(import.meta.dirname, '..', '.build');
@@ -43,7 +43,10 @@ test('Windows launcher retries failed, timed-out and crashed servers without los
     "}",
     "if (process.env.OPENGO_FIXTURE === 'hang') writeSync(1, 'partial line');",
     "else writeSync(1, 'OPENGO_READY http://127.0.0.1:17478/\\n');",
-    "process.stdin.on('end', () => writeSync(1, 'Clean shutdown\\n'));",
+    "process.stdin.on('end', () => {",
+    "  for (let i = 0; i < 64; ++i) writeSync(1, 'x'.repeat(4095) + '\\n');",
+    "  writeSync(1, 'Clean shutdown\\n');",
+    "});",
     "process.stdin.resume();",
   ].join('\n'));
   const state = join(dir, 'test profile');
@@ -54,6 +57,7 @@ test('Windows launcher retries failed, timed-out and crashed servers without los
   if (result.error) throw result.error;
   assert.equal(result.status, 0, result.stderr);
   const log = readFileSync(join(state, 'server.log'), 'utf8');
+  assert.ok(log.endsWith('Clean shutdown\n'), 'server did not finish writing before exit');
   assert.deepEqual(log.split('\n--- Restarting local server ---\n'), [
     'Startup failed\nOPENGO_READY http://127.0.0.1:17477/\n',
     'OPENGO_PORTS_BUSY 17471 17480\n',
@@ -64,6 +68,6 @@ test('Windows launcher retries failed, timed-out and crashed servers without los
     'OPENGO_INVALID_SERVER_DEPENDENCY\n',
     'partial line',
     'OPENGO_READY http://127.0.0.1:17478/\n',
-    'OPENGO_READY http://127.0.0.1:17478/\nClean shutdown\n',
+    'OPENGO_READY http://127.0.0.1:17478/\n' + ('x'.repeat(4095) + '\n').repeat(64) + 'Clean shutdown\n',
   ]);
 });

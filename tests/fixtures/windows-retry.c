@@ -100,7 +100,16 @@ int wmain(void) {
     startAttempt(L"ready");
     expectReady();
     assert(logFile == originalLog);
+    // Keep a separate reference so a forced job kill cannot look like a
+    // clean shutdown when the launcher closes its own server handle.
+    HANDLE exiting;
+    assert(DuplicateHandle(GetCurrentProcess(), server, GetCurrentProcess(), &exiting,
+                           0, FALSE, DUPLICATE_SAME_ACCESS));
     handleMessage(mainWindow, WM_CLOSE, 0, 0);
     assert(!server && !IsWindow(mainWindow));
+    assert(WaitForSingleObject(exiting, 5000) == WAIT_OBJECT_0);
+    DWORD exitCode;
+    assert(GetExitCodeProcess(exiting, &exitCode) && exitCode == 0);
+    CloseHandle(exiting);
     return 0;
 }
