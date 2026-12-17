@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { constants } from 'node:os';
@@ -14,8 +15,21 @@ function testDirectory(t) {
   return dir;
 }
 
+function webFixture(dir) {
+  const web = join(dir, 'opengo/app/web');
+  for (const folder of ['js', 'css']) mkdirSync(join(web, folder), { recursive: true });
+  const files = ['css/studio.css', 'js/board.mjs', 'js/studio.mjs', 'index.html'];
+  const manifest = files.map(name => {
+    const content = '/* 복기 ' + name + ' */\n';
+    writeFileSync(join(web, name), content);
+    return createHash('sha256').update(content).digest('hex') + '  ' + name + '\n';
+  });
+  writeFileSync(join(dir, 'web.sha256'), manifest.join(''));
+}
+
 function serverOptions(t, env, timeout = 5000) {
   const dir = testDirectory(t);
+  webFixture(dir);
   const server = join(dir, 'opengo/app/server');
   mkdirSync(server, { recursive: true });
   copyFileSync(new URL('../src/desktop-server.cjs', import.meta.url), join(dir, 'desktop-server.cjs'));
@@ -33,6 +47,30 @@ function launch(t, env, timeout) {
   if (child.error) throw child.error;
   return child;
 }
+
+test('missing or damaged Studio files stop startup before binding or reporting readiness', t => {
+  const options = serverOptions(t, {});
+  const web = join(options.cwd, 'opengo/app/web');
+  const manifest = join(options.cwd, 'web.sha256');
+  for (const damage of [
+    () => rmSync(join(web, 'index.html')),
+    () => writeFileSync(join(web, 'css/studio.css'), ''),
+    () => writeFileSync(join(web, 'js/studio.mjs'), 'corrupt'),
+    () => rmSync(join(web, 'js/board.mjs')),
+    () => rmSync(manifest),
+    () => writeFileSync(manifest, readFileSync(manifest, 'utf8').split('  index.html')[0]),
+    () => writeFileSync(manifest, readFileSync(manifest, 'utf8').replace('js/board.mjs', '../board.mjs')),
+  ]) {
+    damage();
+    const failed = spawnSync(process.execPath, ['desktop-server.cjs'], { ...options, encoding: 'utf8' });
+    assert.equal(failed.status, 1, failed.stderr);
+    assert.equal(failed.stdout.trim(), 'OPENGO_INVALID_WEB_ASSETS');
+    webFixture(options.cwd);
+  }
+  const repaired = spawnSync(process.execPath, ['desktop-server.cjs'], { ...options, encoding: 'utf8' });
+  assert.equal(repaired.status, 0, repaired.stderr);
+  assert.match(repaired.stdout, /OPENGO_READY/);
+});
 
 test('the launcher type-checks against macOS process and errno APIs', { skip: process.platform !== 'darwin' }, t => {
   const dir = testDirectory(t);
@@ -225,10 +263,17 @@ test('the launcher handles failures, reveals the log, and offers About, Retry, O
 
   function portFixture(t) {
     const fixture = startupFixture(t);
+    webFixture(fixture.resources);
     copyFileSync(new URL('../src/desktop-server.cjs', import.meta.url), join(fixture.resources, 'desktop-server.cjs'));
     copyFileSync(new URL('./fixtures/port-server.cjs', import.meta.url), join(fixture.server, 'server.js'));
     return fixture;
   }
+
+  await t.test('Retry explains a damaged Studio installation', t => {
+    const { resources, launchFailure } = portFixture(t);
+    rmSync(join(resources, 'opengo/app/web/js/board.mjs'));
+    assert.match(launchFailure(), /Studio files.+Reinstall OpenGo/);
+  });
 
   await t.test('Retry names the busy ports reported by the desktop bootstrap', t => {
     const { launchFailure } = portFixture(t);

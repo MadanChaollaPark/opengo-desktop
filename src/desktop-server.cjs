@@ -1,6 +1,7 @@
 'use strict';
 
-const { writeSync } = require('node:fs');
+const { createHash } = require('node:crypto');
+const { readFileSync, writeSync } = require('node:fs');
 const { constants } = require('node:os');
 const path = require('node:path');
 
@@ -38,6 +39,29 @@ function loadServer() {
   }
 }
 
+function verifyStudio() {
+  // A working HTTP listener alone cannot detect partially extracted ZIPs.
+  // Check the small Studio files before announcing a URL or starting KataGo.
+  const required = new Set(['index.html', 'css/studio.css', 'js/studio.mjs']);
+  try {
+    const manifest = readFileSync(path.join(__dirname, 'web.sha256'), 'utf8');
+    for (const line of manifest.trimEnd().split(/\r?\n/)) {
+      const entry = /^([a-f0-9]{64})  (index\.html|css\/[\w.-]+\.css|js\/[\w.-]+\.mjs)$/.exec(line);
+      if (!entry) throw new Error('Invalid Studio checksum list.');
+      const [, digest, name] = entry;
+      const data = readFileSync(path.join(__dirname, 'opengo/app/web', name));
+      if (!data.length || createHash('sha256').update(data).digest('hex') !== digest) {
+        throw new Error('Damaged Studio file: ' + name);
+      }
+      required.delete(name);
+    }
+    if (required.size) throw new Error('Incomplete Studio checksum list.');
+  } catch (error) {
+    reportFailure('OPENGO_INVALID_WEB_ASSETS');
+    throw error;
+  }
+}
+
 function requireMethods(target, name, methods) {
   for (const method of methods) {
     if (typeof target?.[method] === 'function') continue;
@@ -53,6 +77,7 @@ const app = createServer();
 // Once ready, the launcher opens the browser. Reject incomplete bundles before binding.
 requireMethods(app, 'app', ['startEngine', 'startSetup', 'close']);
 requireMethods(app.server, 'app.server', ['on', 'listen', 'address']);
+verifyStudio();
 
 const defaultPort = 17471;
 const override = process.env.OPENGO_DESKTOP_PORT?.trim();

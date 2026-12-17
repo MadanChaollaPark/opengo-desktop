@@ -9,7 +9,8 @@ final class Launcher: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private static let serverModuleProblems = [
         "OPENGO_MODULE_NOT_FOUND": "OpenGo couldn’t find a file required by its bundled server.",
         "OPENGO_INVALID_SERVER_MODULE": "The bundled server file server.js is incomplete or incompatible.",
-        "OPENGO_INVALID_SERVER_DEPENDENCY": "A file required by the bundled server is incomplete or incompatible."
+        "OPENGO_INVALID_SERVER_DEPENDENCY": "A file required by the bundled server is incomplete or incompatible.",
+        "OPENGO_INVALID_WEB_ASSETS": "The Studio files are missing or damaged."
     ]
     private enum StartupFailure { case timeout, outputClosed }
 

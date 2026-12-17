@@ -42,6 +42,9 @@ bundle_resources() {
     git -C "$stage/source.git" fetch --quiet "$repo/vendor/opengo.bundle" 'refs/heads/*:refs/heads/*'
     [[ "$(git -C "$stage/source.git" rev-parse "$opengo_commit^{commit}")" == "$opengo_commit" ]]
     git -C "$stage/source.git" archive "$opengo_commit" app/server app/web | tar -xf - -C "$resources/opengo"
+    # The browser needs every imported module. Write the entry page last
+    # so an interrupted manifest cannot look like a complete extraction.
+    (cd "$resources/opengo/app/web" && shasum -a 256 css/*.css js/*.mjs index.html) > "$resources/web.sha256"
 
     cp "$katago_source/LICENSE" "$licenses/KataGo.txt"
     cp "$external/tclap-1.2.5/COPYING" "$licenses/TCLAP.txt"

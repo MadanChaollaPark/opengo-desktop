@@ -78,6 +78,7 @@ int wmain(void) {
     expectStartupFailure(L"missing", L"Missing server file");
     expectStartupFailure(L"module", L"Invalid server.js");
     expectStartupFailure(L"dependency", L"Invalid server dependency");
+    expectStartupFailure(L"web", L"Damaged Studio files");
 
     startAttempt(L"hang");
     ULONGLONG until = GetTickCount64() + 10000;

@@ -159,6 +159,8 @@ static void serverLine(const char *line, BOOL acceptReady) {
         StringCchCopyW(startupProblem, ARRAYSIZE(startupProblem), L"Invalid server.js. Extract the ZIP again.");
     } else if (!strcmp(line, "OPENGO_INVALID_SERVER_DEPENDENCY")) {
         StringCchCopyW(startupProblem, ARRAYSIZE(startupProblem), L"Invalid server dependency. Extract the ZIP again.");
+    } else if (!strcmp(line, "OPENGO_INVALID_WEB_ASSETS")) {
+        StringCchCopyW(startupProblem, ARRAYSIZE(startupProblem), L"Damaged Studio files. Extract the ZIP again.");
     }
 }
 
