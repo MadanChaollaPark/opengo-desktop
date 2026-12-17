@@ -21,7 +21,9 @@ If the local server times out or stops unexpectedly, choose **Retry server** in 
 
 During engine startup, **Queue review** saves your selection in the current tab. Keep the tab open. Analysis begins automatically when KataGo is ready. You can cancel while waiting. **Review in Studio** uses the same queue for imported records.
 
-The browser saves review progress every 12 positions and on cancellation. Return in the same browser at the same local address. If you are re-running a complete review, the previous complete record is retained until the new pass finishes. Save an SGF for a portable copy. Browser storage is separate for each local port.
+The browser saves review progress every 12 positions, on cancellation and when leaving Studio. Return in the same browser at the same local address. Browser storage is separate for each local port. When you repeat a complete review, OpenGo keeps the previous complete record until the new pass finishes.
+
+Save an SGF to take your review to another browser or computer. You can save while review is running. The file includes finished positions and up to 18 moves of each best continuation. Reopen the SGF in Studio and select **Show AI best** to see the suggested line. Older records may contain just the first move.
 
 On first run OpenGo tests the packaged engine. The Mac build tries Metal with Core ML, then Metal alone, then the CPU. The Windows build tries OpenCL, then the CPU. Hover over the engine status to see the backend. If a setup fails, check custom paths in Settings and use the repair control. The engine profiles target boards up to 19×19.
 
