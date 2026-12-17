@@ -22,6 +22,13 @@ static void expectRetry(LPCWSTR reason) {
     assert(!wcscmp(text, L"Retry server"));
     GetWindowTextW(statusLine, text, ARRAYSIZE(text));
     assert(wcsstr(text, reason));
+    HDC dc = GetDC(statusLine);
+    HGDIOBJ old = SelectObject(dc, (HFONT)SendMessageW(statusLine, WM_GETFONT, 0, 0));
+    SIZE size;
+    assert(GetTextExtentPoint32W(dc, text, (int)wcslen(text), &size));
+    assert(size.cx <= 324); // Production status field is 334 pixels wide.
+    SelectObject(dc, old);
+    ReleaseDC(statusLine, dc);
     assert(logFile && logFile != INVALID_HANDLE_VALUE);
 }
 
@@ -38,6 +45,12 @@ static void expectReady(void) {
     assert(!wcscmp(text, L"Open in browser") && IsWindowEnabled(openButton));
 }
 
+static void expectStartupFailure(LPCWSTR mode, LPCWSTR reason) {
+    startAttempt(mode);
+    assert(WaitForSingleObject(server, 10000) == WAIT_OBJECT_0);
+    expectRetry(reason);
+}
+
 int wmain(void) {
     testing = TRUE;
     mainWindow = CreateWindowW(L"STATIC", L"test", WS_POPUP, 0, 0, 320, 90,
@@ -47,10 +60,24 @@ int wmain(void) {
     openButton = control(L"BUTTON", L"Open in browser", 0, 0, 40, 150, OPEN);
     assert(statusLine && openButton);
 
+    serverLine("OPENGO_READY http://127.0.0.1:17471/", FALSE);
+    serverLine("OPENGO_READY http://127.0.0.1:+123/", TRUE);
+    serverLine("OPENGO_READY http://127.0.0.1:0/", TRUE);
+    serverLine("OPENGO_READY http://127.0.0.1:65536/", TRUE);
+    serverLine("OPENGO_READY http://127.0.0.1:80/path", TRUE);
+    assert(!address[0]);
+
     startAttempt(L"fail");
     assert(WaitForSingleObject(server, 10000) == WAIT_OBJECT_0);
     expectRetry(L"stopped");
     HANDLE originalLog = logFile;
+
+    expectStartupFailure(L"busy", L"Ports 17471-17480 busy");
+    expectStartupFailure(L"last", L"Port 65535 busy");
+    expectStartupFailure(L"invalid", L"stopped");
+    expectStartupFailure(L"missing", L"Missing server file");
+    expectStartupFailure(L"module", L"Invalid server.js");
+    expectStartupFailure(L"dependency", L"Invalid server dependency");
 
     startAttempt(L"hang");
     ULONGLONG until = GetTickCount64() + 10000;
@@ -65,6 +92,7 @@ int wmain(void) {
 
     startAttempt(L"ready");
     expectReady();
+    serverLine("OPENGO_MODULE_NOT_FOUND", TRUE);
     assert(TerminateProcess(server, 7));
     assert(WaitForSingleObject(server, 10000) == WAIT_OBJECT_0);
     expectRetry(L"stopped");

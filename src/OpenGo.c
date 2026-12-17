@@ -13,7 +13,7 @@
 enum { OPEN = 101, LOG, QUIT, FOX, WBADUK, N = 4096 };
 static HWND mainWindow, statusLine, openButton;
 static HANDLE server, lifetime, output, job, logFile;
-static WCHAR stateDir[N], logPath[N], address[64];
+static WCHAR stateDir[N], logPath[N], address[64], startupProblem[80];
 static ULONGLONG deadline;
 static size_t lineUsed;
 static BOOL testing;
@@ -38,6 +38,7 @@ static void setPath(LPCWSTR key, LPCWSTR folder, LPCWSTR file) {
 static void launch(void) {
     lineUsed = 0;
     address[0] = 0;
+    startupProblem[0] = 0;
     EnableWindow(openButton, FALSE);
     SetWindowTextW(openButton, L"Open in browser");
     SetWindowTextW(statusLine, L"Starting OpenGo...");
@@ -118,6 +119,49 @@ static void openBrowser(void) {
                     L"Could not open the browser", MB_OK | MB_ICONINFORMATION);
 }
 
+// The bootstrap reports decimal ports without signs, whitespace or padding.
+static const char *parsePort(const char *start, unsigned *port) {
+    if (*start < '1' || *start > '9') return NULL;
+    unsigned value = 0;
+    do {
+        value = value * 10 + (*start++ - '0');
+        if (value > 65535) return NULL;
+    } while (*start >= '0' && *start <= '9');
+    *port = value;
+    return start;
+}
+
+static void serverLine(const char *line, BOOL acceptReady) {
+    if (address[0] || startupProblem[0]) return;
+    const char ready[] = "OPENGO_READY http://127.0.0.1:";
+    const char busy[] = "OPENGO_PORTS_BUSY ";
+    if (acceptReady && !strncmp(line, ready, sizeof(ready)-1)) {
+        unsigned port;
+        const char *end = parsePort(line + sizeof(ready)-1, &port);
+        if (!end || strcmp(end, "/")) return;
+        StringCchPrintfW(address, ARRAYSIZE(address), L"http://127.0.0.1:%u/", port);
+        SetWindowTextW(statusLine, address);
+        EnableWindow(openButton, TRUE);
+        if (!testing) openBrowser();
+    } else if (!strncmp(line, busy, sizeof(busy)-1)) {
+        unsigned first, last;
+        const char *end = parsePort(line + sizeof(busy)-1, &first);
+        if (!end || *end != ' ') return;
+        end = parsePort(end + 1, &last);
+        if (!end || *end || first > last) return;
+        if (first == last)
+            StringCchPrintfW(startupProblem, ARRAYSIZE(startupProblem), L"Port %u busy. Free it and retry.", first);
+        else
+            StringCchPrintfW(startupProblem, ARRAYSIZE(startupProblem), L"Ports %u-%u busy. Free a port and retry.", first, last);
+    } else if (!strcmp(line, "OPENGO_MODULE_NOT_FOUND")) {
+        StringCchCopyW(startupProblem, ARRAYSIZE(startupProblem), L"Missing server file. Extract the ZIP again.");
+    } else if (!strcmp(line, "OPENGO_INVALID_SERVER_MODULE")) {
+        StringCchCopyW(startupProblem, ARRAYSIZE(startupProblem), L"Invalid server.js. Extract the ZIP again.");
+    } else if (!strcmp(line, "OPENGO_INVALID_SERVER_DEPENDENCY")) {
+        StringCchCopyW(startupProblem, ARRAYSIZE(startupProblem), L"Invalid server dependency. Extract the ZIP again.");
+    }
+}
+
 static void readOutput(BOOL acceptReady) {
     static char line[256];
     DWORD available, count, written;
@@ -125,24 +169,17 @@ static void readOutput(BOOL acceptReady) {
     while (PeekNamedPipe(output, NULL, 0, NULL, &available, NULL) && available &&
            ReadFile(output, buffer, min(available, sizeof(buffer)), &count, NULL) && count) {
         WriteFile(logFile, buffer, count, &written, NULL);
-        if (!acceptReady) continue;
         for (DWORD i = 0; i < count; ++i) {
             if (buffer[i] != '\n') {
-                if (lineUsed < sizeof(line) - 1) line[lineUsed++] = buffer[i];
+                if (lineUsed < sizeof(line)) line[lineUsed++] = buffer[i];
                 continue;
             }
-            line[lineUsed] = 0;
-            lineUsed = 0;
-            const char prefix[] = "OPENGO_READY http://127.0.0.1:";
-            if (!address[0] && !strncmp(line, prefix, sizeof(prefix)-1)) {
-                char *start = line + sizeof(prefix)-1, *end;
-                unsigned long port = strtoul(start, &end, 10);
-                if (!port || port > 65535 || end-start > 5 || strcmp(end, "/")) continue;
-                StringCchPrintfW(address, ARRAYSIZE(address), L"http://127.0.0.1:%lu/", port);
-                SetWindowTextW(statusLine, address);
-                EnableWindow(openButton, TRUE);
-                if (!testing) openBrowser();
+            if (lineUsed < sizeof(line) && !memchr(line, 0, lineUsed)) {
+                if (lineUsed && line[lineUsed-1] == '\r') --lineUsed;
+                line[lineUsed] = 0;
+                serverLine(line, acceptReady);
             }
+            lineUsed = 0;
         }
     }
 }
@@ -163,15 +200,16 @@ static void stopServer(void) {
 
 static void monitorServer(void) {
     if (!server) return;
+    LPCWSTR reason = L"Local server stopped. Check the log.";
     if (WaitForSingleObject(server, 0) == WAIT_TIMEOUT) {
         readOutput(TRUE);
         if (address[0] || GetTickCount64() < deadline) return;
         TerminateJobObject(job, 1);
-        SetWindowTextW(statusLine, L"Startup timed out. Check the log.");
-    } else {
-        SetWindowTextW(statusLine, L"Local server stopped. Check the log.");
+        reason = L"Startup timed out. Check the log.";
     }
+    // The final failure line may still be in the pipe after the process exits.
     stopServer();
+    SetWindowTextW(statusLine, startupProblem[0] ? startupProblem : reason);
     SetWindowTextW(openButton, L"Retry server");
     EnableWindow(openButton, TRUE);
 }
