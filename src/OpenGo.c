@@ -202,6 +202,10 @@ static void serverLine(const char *line, BOOL acceptReady) {
         StringCchCopyW(startupProblem, ARRAYSIZE(startupProblem), L"Invalid server dependency. Extract the ZIP again.");
     } else if (!strcmp(line, "OPENGO_INVALID_WEB_ASSETS")) {
         StringCchCopyW(startupProblem, ARRAYSIZE(startupProblem), L"Damaged Studio files. Extract the ZIP again.");
+    } else if (!strcmp(line, "OPENGO_LISTEN_DENIED")) {
+        StringCchCopyW(startupProblem, ARRAYSIZE(startupProblem), L"Local server blocked. Check permissions.");
+    } else if (!strcmp(line, "OPENGO_LOOPBACK_UNAVAILABLE")) {
+        StringCchCopyW(startupProblem, ARRAYSIZE(startupProblem), L"127.0.0.1 unavailable. Check loopback.");
     }
 }
 

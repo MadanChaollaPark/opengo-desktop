@@ -871,7 +871,7 @@ test('listen permission errors signal the launcher without retrying or losing th
     const child = launch(t, { FREE_PORT: '17481', BIND_ERROR: code, ERROR_SYSCALL: 'listen' });
     assert.equal(child.status, constants.errno.EACCES, child.stderr);
     assert.match(child.stderr, new RegExp(code));
-    assert.equal(child.stdout, 'bind 127.0.0.1 17471\n');
+    assert.equal(child.stdout, 'bind 127.0.0.1 17471\nOPENGO_LISTEN_DENIED\n');
   }
 });
 
@@ -880,7 +880,7 @@ test('an unavailable listen address signals the launcher without trying more por
   const child = launch(t, { ...env, ERROR_SYSCALL: 'listen' });
   assert.equal(child.status, constants.errno.EADDRNOTAVAIL, child.stderr);
   assert.match(child.stderr, /EADDRNOTAVAIL/);
-  assert.equal(child.stdout, 'bind 127.0.0.1 17471\n');
+  assert.equal(child.stdout, 'bind 127.0.0.1 17471\nOPENGO_LOOPBACK_UNAVAILABLE\n');
   assert.equal(launch(t, { ...env, ERROR_SYSCALL: 'connect' }).status, 1);
 });
 

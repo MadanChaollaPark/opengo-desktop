@@ -119,9 +119,15 @@ app.server.on('error', error => {
   }
   console.error('OpenGo could not start its local server:', error.message);
   if (error.syscall === 'listen') {
-    if (error.code === 'EADDRNOTAVAIL') process.exit(constants.errno.EADDRNOTAVAIL);
+    if (error.code === 'EADDRNOTAVAIL') {
+      reportFailure('OPENGO_LOOPBACK_UNAVAILABLE');
+      process.exit(constants.errno.EADDRNOTAVAIL);
+    }
     // EPERM is 1 on macOS, indistinguishable from a generic startup failure.
-    if (error.code === 'EPERM' || error.code === 'EACCES') process.exit(constants.errno.EACCES);
+    if (error.code === 'EPERM' || error.code === 'EACCES') {
+      reportFailure('OPENGO_LISTEN_DENIED');
+      process.exit(constants.errno.EACCES);
+    }
   }
   process.exit(1);
 });
