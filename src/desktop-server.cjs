@@ -94,6 +94,12 @@ let stopping = false;
 function shutdown() {
   if (stopping) return;
   stopping = true;
+  // A pending promise alone cannot keep Node alive. Only a resolved
+  // app.close() below should tell the launcher that cleanup succeeded.
+  process.once('beforeExit', () => {
+    console.error('OpenGo local server shutdown did not complete.');
+    process.exitCode = 1;
+  });
   // Match Launcher.stopServer's grace period even if the launcher itself crashed.
   setTimeout(() => {
     console.error('OpenGo local server shutdown timed out after 8 seconds.');

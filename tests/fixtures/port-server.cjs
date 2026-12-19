@@ -28,6 +28,7 @@ exports.createServer = () => {
     startSetup() { trace('setup'); },
     async close() {
       if (bindOn || process.env.STALL_CLOSE) trace('closing');
+      if (process.env.STALL_CLOSE === 'idle') await new Promise(() => {});
       if (process.env.STALL_CLOSE) {
         // Like an open connection, keep the event loop alive while close waits.
         await new Promise(resolve => setTimeout(resolve, 60000));

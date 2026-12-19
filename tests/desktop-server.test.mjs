@@ -852,6 +852,13 @@ test('the server exits if cleanup stalls after the launcher disappears', t => {
   assert.match(child.stderr, /shutdown timed out/i);
 });
 
+test('losing the last active handle during cleanup cannot report a clean exit', t => {
+  const child = launch(t, { STALL_CLOSE: 'idle' });
+  assert.match(child.stdout, /^closing$/m);
+  assert.equal(child.status, 1, child.stderr);
+  assert.match(child.stderr, /shutdown did not complete/i);
+});
+
 test('exhaustion reports the attempted range to the log and signals the launcher', t => {
   const child = launch(t, { FREE_PORT: '17481' });
   assert.equal(child.status, constants.errno.EADDRINUSE, child.stderr);
