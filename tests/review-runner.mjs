@@ -23,32 +23,52 @@ export async function runReview(origin, resources, file, visits, signal) {
     const id = randomUUID();
     const pending = new Set(segment.targets.keys());
     const query = { ...segment.body, id, maxVisits: visits, analyzeTurns: [...pending], includeOwnership: false, priority: 0 };
-    const stream = await fetch(origin + 'api/events', { signal });
-    assert.equal(stream.status, 200);
-    const request = await fetch(origin + 'api/analyze', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(query), signal,
-    });
-    assert.equal(request.status, 200, await request.text());
-    let buffered = '';
-    for await (const chunk of stream.body.pipeThrough(new TextDecoderStream())) {
-      const messages = (buffered + chunk).split('\n\n');
-      buffered = messages.pop();
-      for (const message of messages) {
-        const [, type, payload] = /^event: (analysis|analysisError)\ndata: (.+)$/m.exec(message) ?? [];
-        if (!payload) continue;
-        const result = JSON.parse(payload);
-        if (result.id !== id || result.isDuringSearch) continue;
-        assert.equal(type, 'analysis', result.message);
-        first ??= Math.round(performance.now() - start);
-        assert.ok(pending.delete(result.turnNumber), 'unexpected or duplicate turn ' + result.turnNumber);
-        const { visits: count, winrate, scoreLead } = result.rootInfo;
-        assert.ok(count >= 1 && winrate >= 0 && winrate <= 1 && Number.isFinite(scoreLead));
-        counts.push(count);
-        for (const key of segment.targets.get(result.turnNumber)) results.set(key, result);
+    const lifetime = new AbortController();
+    const streamSignal = signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal;
+    let submitted = false;
+    try {
+      const stream = await fetch(origin + 'api/events', { signal: streamSignal });
+      assert.equal(stream.status, 200);
+      submitted = true;
+      const request = await fetch(origin + 'api/analyze', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(query), signal,
+      });
+      if (!request.ok) submitted = false;
+      assert.equal(request.status, 200, await request.text());
+      let buffered = '';
+      for await (const chunk of stream.body.pipeThrough(new TextDecoderStream())) {
+        const messages = (buffered + chunk).split('\n\n');
+        buffered = messages.pop();
+        for (const message of messages) {
+          const [, type, payload] = /^event: (analysis|analysisError)\ndata: (.+)$/m.exec(message) ?? [];
+          if (!payload) continue;
+          const result = JSON.parse(payload);
+          if (result.id !== id || result.isDuringSearch) continue;
+          assert.equal(type, 'analysis', result.message);
+          first ??= Math.round(performance.now() - start);
+          assert.ok(pending.delete(result.turnNumber), 'unexpected or duplicate turn ' + result.turnNumber);
+          const { visits: count, winrate, scoreLead } = result.rootInfo;
+          assert.ok(count >= 1 && winrate >= 0 && winrate <= 1 && Number.isFinite(scoreLead));
+          counts.push(count);
+          for (const key of segment.targets.get(result.turnNumber)) results.set(key, result);
+        }
+        if (!pending.size) break;
       }
-      if (!pending.size) break;
+      assert.equal(pending.size, 0, 'incomplete review');
+    } finally {
+      // A rejected POST leaves the stream unread. Also release this query
+      // if the response was lost or the caller stopped a benchmark early.
+      lifetime.abort();
+      if (submitted && pending.size) {
+        try {
+          const response = await fetch(origin + 'api/terminate', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id }), signal: AbortSignal.timeout(2000),
+          });
+          await response.body?.cancel();
+        } catch { /* Preserve the original failure if the server disappeared. */ }
+      }
     }
-    assert.equal(pending.size, 0, 'incomplete review');
   }
   const ms = Math.round(performance.now() - start);
   const swings = reviewSwings(line, results, game.size.width, game.size.height);
