@@ -27,7 +27,11 @@ function webFixture(dir) {
   writeFileSync(join(dir, 'web.sha256'), manifest.join(''));
 }
 
-function serverOptions(t, env, timeout = 5000) {
+// A busy Windows host can take over five seconds to start node.exe.
+// Keep that allowance separate from the server's own shutdown deadline.
+const startupTimeout = process.platform === 'win32' ? 20000 : 5000;
+
+function serverOptions(t, env, timeout = startupTimeout) {
   const dir = testDirectory(t);
   webFixture(dir);
   const server = join(dir, 'opengo/app/server');
@@ -896,10 +900,12 @@ test('a bind completing during shutdown neither announces readiness nor starts K
 
 test('the server exits if cleanup stalls after the launcher disappears', t => {
   // spawnSync closes stdin, just as the launcher disappearing would.
-  const child = launch(t, { STALL_CLOSE: '1' }, 12000);
+  const child = launch(t, { STALL_CLOSE: '1' }, startupTimeout + 12000);
   assert.equal(child.status, 1, child.stderr);
   assert.match(child.stdout, /^closing$/m);
-  assert.match(child.stderr, /shutdown timed out/i);
+  assert.match(child.stderr, /shutdown timed out after 8 seconds/i);
+  const elapsed = Number(/^cleanup took (\d+) ms$/m.exec(child.stderr)?.[1]);
+  assert.ok(elapsed >= 7500 && elapsed < 12000, child.stderr);
 });
 
 test('losing the last active handle during cleanup cannot report a clean exit', t => {

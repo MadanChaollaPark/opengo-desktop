@@ -41,6 +41,12 @@ exports.createServer = () => {
       if (bindOn || process.env.STALL_CLOSE || process.env.RUNTIME_ERROR || process.env.LOST_STDIN) trace('closing');
       if (process.env.STALL_CLOSE === 'idle') await new Promise(() => {});
       if (process.env.STALL_CLOSE) {
+        // Measure from close(), independent of process startup and fixture setup.
+        const start = performance.now();
+        process.once('exit', () => {
+          const elapsed = Math.round(performance.now() - start);
+          require('node:fs').writeSync(2, 'cleanup took ' + elapsed + ' ms\n');
+        });
         // Like an open connection, keep the event loop alive while close waits.
         await new Promise(resolve => setTimeout(resolve, 60000));
       }
