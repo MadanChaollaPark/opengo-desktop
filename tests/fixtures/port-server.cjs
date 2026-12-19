@@ -26,6 +26,10 @@ exports.createServer = () => {
     server,
     startEngine() {
       trace('engine');
+      if (process.env.LOST_STDIN) {
+        const failure = process.env.LOST_STDIN === 'error' ? new Error('lifetime read failed') : undefined;
+        process.nextTick(() => process.stdin.destroy(failure));
+      }
       if (process.env.RUNTIME_ERROR) {
         const code = process.env.RUNTIME_ERROR;
         process.nextTick(() => server.emit('error', Object.assign(new Error(code), { code })));
@@ -34,7 +38,7 @@ exports.createServer = () => {
     },
     startSetup() { trace('setup'); },
     async close() {
-      if (bindOn || process.env.STALL_CLOSE || process.env.RUNTIME_ERROR) trace('closing');
+      if (bindOn || process.env.STALL_CLOSE || process.env.RUNTIME_ERROR || process.env.LOST_STDIN) trace('closing');
       if (process.env.STALL_CLOSE === 'idle') await new Promise(() => {});
       if (process.env.STALL_CLOSE) {
         // Like an open connection, keep the event loop alive while close waits.

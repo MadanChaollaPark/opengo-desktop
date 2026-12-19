@@ -159,6 +159,14 @@ process.on('SIGINT', shutdown);
 // The launcher keeps the other end of the pipe open. Its exit also stops a
 // server that would otherwise survive a launcher crash or a forced quit.
 process.stdin.once('end', shutdown);
+function launcherPipeLost(error) {
+  if (stopping) return;
+  console.error('OpenGo launcher pipe closed unexpectedly:', error?.message || 'no end-of-stream signal');
+  process.exitCode = 1;
+  shutdown();
+}
+process.stdin.on('error', launcherPipeLost);
+process.stdin.once('close', () => launcherPipeLost());
 process.stdin.resume();
 
 app.server.listen(port, '127.0.0.1', () => {

@@ -859,6 +859,19 @@ test('server errors after readiness run cleanup without rebinding or reporting a
   }
 });
 
+test('a failed or abruptly closed launcher pipe still cleans up the local server once', t => {
+  for (const mode of ['error', 'close']) {
+    const child = launch(t, { LOST_STDIN: mode });
+    assert.deepEqual(child.stdout.trim().split(/\r?\n/), [
+      'bind 127.0.0.1 17471', 'OPENGO_READY http://127.0.0.1:17471/', 'engine', 'setup', 'closing',
+    ]);
+    assert.equal(child.status, 1, child.stderr);
+    assert.match(child.stderr, /launcher pipe/i);
+    if (mode === 'error') assert.match(child.stderr, /lifetime read failed/);
+    assert.doesNotMatch(child.stderr, /unhandled.+error/i);
+  }
+});
+
 test('losing the readiness pipe before a fallback bind skips KataGo startup', async t => {
   const child = spawn(process.execPath, ['desktop-server.cjs'], serverOptions(t, {
     FREE_PORT: '17472', BIND_ON_STDIN: 'data',
