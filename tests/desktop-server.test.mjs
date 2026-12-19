@@ -72,6 +72,32 @@ test('missing or damaged Studio files stop startup before binding or reporting r
   assert.match(repaired.stdout, /OPENGO_READY/);
 });
 
+test('Studio checksums cover every packaged module and stylesheet exactly once', t => {
+  const options = serverOptions(t, {});
+  const web = join(options.cwd, 'opengo/app/web');
+  const manifest = join(options.cwd, 'web.sha256');
+  const original = readFileSync(manifest, 'utf8');
+  const board = original.split('\n').find(line => line.endsWith('  js/board.mjs')) + '\n';
+  const attempt = () => spawnSync(process.execPath, ['desktop-server.cjs'], { ...options, encoding: 'utf8' });
+  function expectFailure() {
+    const failed = attempt();
+    assert.equal(failed.status, 1, failed.stderr);
+    assert.equal(failed.stdout.trim(), 'OPENGO_INVALID_WEB_ASSETS');
+  }
+  writeFileSync(manifest, original.replace(board, ''));
+  expectFailure();
+  writeFileSync(manifest, original + board);
+  expectFailure();
+  writeFileSync(manifest, original.replaceAll('\n', '\r\n'));
+  writeFileSync(join(web, 'css/extra.css'), 'body {}');
+  expectFailure();
+  rmSync(join(web, 'css/extra.css'));
+  writeFileSync(join(web, 'js/._board.mjs'), 'metadata');
+  const repaired = attempt();
+  assert.equal(repaired.status, 0, repaired.stderr);
+  assert.match(repaired.stdout, /OPENGO_READY/);
+});
+
 test('the launcher type-checks against macOS process and errno APIs', { skip: process.platform !== 'darwin' }, t => {
   const dir = testDirectory(t);
   execFileSync('xcrun', [
