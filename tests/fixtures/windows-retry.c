@@ -85,6 +85,19 @@ static void checkProfileRecovery(void) {
         assert(!logFile && GetFileSize(file, NULL) == 6);
     }
     CloseHandle(file);
+
+    // A linked log must not truncate an unrelated document on startup.
+    assert(CreateHardLinkW(L"saved-document", path, NULL));
+    handleMessage(mainWindow, WM_COMMAND, OPEN, 0);
+    expectRetry(L"linked");
+    assert(!logFile);
+    assert(MoveFileW(path, L"linked-log.saved"));
+    file = CreateFileW(path, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+    assert(file != INVALID_HANDLE_VALUE);
+    char oldLog[256];
+    memset(oldLog, '#', sizeof(oldLog));
+    assert(WriteFile(file, oldLog, sizeof(oldLog), &written, NULL) && written == sizeof(oldLog));
+    CloseHandle(file);
 }
 
 static void checkIncompletePackage(void) {

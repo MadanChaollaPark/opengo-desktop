@@ -100,13 +100,27 @@ static void launch(void) {
     SECURITY_ATTRIBUTES sa = {sizeof(sa), NULL, TRUE};
     if (!logFile) {
         join(logPath, stateDir, L"server.log");
-        logFile = CreateFileW(logPath, GENERIC_WRITE, FILE_SHARE_READ, &sa, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+        // Validate the opened file before truncating it. CREATE_ALWAYS could
+        // overwrite a document linked into the profile as server.log.
+        logFile = CreateFileW(logPath, GENERIC_WRITE, FILE_SHARE_READ, &sa, OPEN_ALWAYS,
+                              FILE_FLAG_OPEN_REPARSE_POINT, NULL);
         if (logFile == INVALID_HANDLE_VALUE) {
             DWORD error = GetLastError();
             logFile = NULL;
             showRetry(error == ERROR_SHARING_VIOLATION || error == ERROR_LOCK_VIOLATION
                       ? L"Log busy. Close other copies and retry."
                       : L"Cannot write server.log. Check permissions.");
+            return;
+        }
+        BY_HANDLE_FILE_INFORMATION info;
+        BOOL inspected = GetFileInformationByHandle(logFile, &info);
+        BOOL linked = inspected && ((info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) ||
+                                    info.nNumberOfLinks != 1);
+        if (!inspected || linked || !SetEndOfFile(logFile)) {
+            CloseHandle(logFile);
+            logFile = NULL;
+            showRetry(linked ? L"Move linked server.log aside and retry."
+                             : L"Cannot reset server.log. Check permissions.");
             return;
         }
     } else {

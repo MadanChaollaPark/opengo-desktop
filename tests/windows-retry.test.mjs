@@ -82,11 +82,13 @@ test('Windows launcher retries failed servers, reports failed shutdown and drain
   });
   if (result.error) throw result.error;
   assert.equal(result.status, 0, result.stderr);
+  assert.equal(readFileSync(join(dir, 'saved-document'), 'utf8'), 'active');
   const log = readFileSync(join(state, 'server.log'), 'utf8');
   assert.ok(log.endsWith('Clean shutdown\n'), 'server did not finish writing before exit');
   const exited = code => '\nLocal server exited unexpectedly with code ' + code + '.\n';
   const attempts = log.split('\n--- Restarting local server ---\n');
   assert.match(attempts[0], /desktop-server\.cjs/);
+  assert.doesNotMatch(log, /###/);
   assert.match(attempts[1], /desktop-server\.cjs/);
   assert.match(attempts[2], /node\.exe/);
   assert.match(attempts[3], /node\.exe.*Windows error \d+/);
