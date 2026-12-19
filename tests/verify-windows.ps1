@@ -17,6 +17,22 @@ $resources = Join-Path $App 'resources'
 $runner = Join-Path $PSScriptRoot 'review-runner.mjs'
 $process = $null
 $ready = $null
+
+# The isolated profile is removed on failure too. Retain only known launcher
+# messages, never a dump of server stderr or engine settings.
+function Get-LauncherFailure([string]$Reason) {
+    $patterns = @(
+        '^Missing or empty (runtime\\node\.exe|resources\\desktop-server\.cjs)\.$'
+        '^Cannot start runtime\\node\.exe \(Windows error \d+\)\.$'
+        '^OPENGO_(MODULE_NOT_FOUND|INVALID_SERVER_MODULE|INVALID_SERVER_DEPENDENCY|INVALID_WEB_ASSETS|LISTEN_DENIED|LOOPBACK_UNAVAILABLE|PORTS_BUSY \d+ \d+)$'
+        '^Local server (startup timed out|shutdown timed out|output closed before readiness|exited unexpectedly with code \d+|exited with code \d+ during shutdown)\.$'
+    )
+    $details = Get-Content -LiteralPath $log -Tail 32 -Encoding UTF8 -ErrorAction SilentlyContinue |
+        Where-Object { $_ -cmatch ($patterns -join '|') } | Select-Object -Last 3
+    if ($details) { return "$Reason $($details -join ' ')" }
+    return $Reason
+}
+
 try {
     $env:OPENGO_DESKTOP_PORT = '0'
     $env:OPENGO_TEST_STATE_DIR = $state
@@ -24,13 +40,13 @@ try {
     $process = Start-Process -FilePath $exe -ArgumentList '--test' -WindowStyle Hidden -PassThru
     $until = [DateTime]::UtcNow.AddSeconds(45)
     do {
-        if ($process.HasExited) { throw "Launcher exited early ($($process.ExitCode))." }
+        if ($process.HasExited) { throw (Get-LauncherFailure "Launcher exited early ($($process.ExitCode)).") }
         Start-Sleep -Milliseconds 200
         if (Test-Path -LiteralPath $log) {
             $ready = Get-Content -LiteralPath $log | Select-String '^OPENGO_READY (http://127\.0\.0\.1:\d+/)$' | Select-Object -First 1
         }
     } until ($ready -or [DateTime]::UtcNow -gt $until)
-    if (!$ready) { throw 'No ready message in the isolated profile.' }
+    if (!$ready) { throw (Get-LauncherFailure 'No ready message in the isolated profile.') }
     $origin = $ready.Matches[0].Groups[1].Value
     $page = Invoke-WebRequest -Uri $origin -UseBasicParsing -TimeoutSec 30
     if ($page.StatusCode -ne 200 -or !$page.Content.Contains('>Online play</button>')) {
