@@ -93,9 +93,11 @@ Both builds check `vendor/opengo.bundle` in an empty Git repository before downl
 
 The scripts reuse verified downloads in `.build/downloads/`. Each run extracts sources into its own temporary directory and builds native dependencies there. This prevents a previous build or a simultaneous Windows and Mac build from changing the inputs. Allow time for a full native rebuild on macOS. Existing build logs remain under `.build/`.
 
-- Run `./scripts/build-windows.sh` on macOS with Git, curl, shasum, tar, unzip and zip. It fetches a pinned LLVM-MinGW compiler for the native x64 launcher. On Linux, supply LLVM-MinGW on PATH.
+- Run `./scripts/build-windows.sh` on macOS with Git supporting `git archive --mtime`, curl, shasum, tar and unzip. It fetches a pinned LLVM-MinGW compiler for the native x64 launcher. On Linux, supply LLVM-MinGW on PATH.
 - Run `./scripts/build-dmg.sh` on Apple Silicon with Xcode, CMake and Ninja. It builds both engines and links the Metal backend against static Protobuf and Abseil libraries. Check `.build/metal-build.log` for build diagnostics.
 - Run `node --test tests/*.test.mjs` on the Mac build host for launcher and packaging tests.
+
+The Windows build uses the pinned app commit’s timestamp for ZIP entries. A temporary Git index in the build directory fixes file order and permissions. To check repeatability, build twice with the same toolchain and compare the ZIP checksums.
 
 On Windows with LLVM-MinGW on PATH, `node --test tests/windows-retry.test.mjs` exercises launcher recovery and shutdown with a local test server. To inspect the extracted folder without launching its executables, run `node tests/verify-packages.mjs --windows-dir C:\Games\OpenGo` from the checkout with Git and Node.js 24 on PATH. This checks the executable headers, model, desktop bootstrap, pinned app files and the full Studio checksum list.
 

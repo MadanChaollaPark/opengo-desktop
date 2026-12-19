@@ -1,9 +1,49 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
+
+test('Windows ZIPs preserve exact bytes and ignore staging times, file order and executable bits', t => {
+  const repo = resolve(import.meta.dirname, '..');
+  const bash = process.env.OPENGO_TEST_BASH || '/bin/bash';
+  const build = (reverse, payload) => {
+    const stage = mkdtempSync(join(tmpdir(), 'OpenGo ZIP 한글 '));
+    t.after(() => rmSync(stage, { recursive: true, force: true, maxRetries: 3 }));
+    const app = join(stage, 'OpenGo');
+    mkdirSync(app);
+    const files = [['OpenGo.exe', Buffer.from([0x4d, 0x5a, 0, 255, payload])], ['README.txt', 'first\r\nsecond\n']];
+    for (const [name, data] of reverse ? files.reverse() : files) {
+      const file = join(app, name);
+      writeFileSync(file, data);
+      const time = reverse ? 1600000000 : 1700000000;
+      utimesSync(file, time, time);
+      if (process.platform !== 'win32') chmodSync(file, reverse ? 0o755 : 0o644);
+    }
+    writeFileSync(join(stage, 'unrelated'), 'keep out');
+    const run = spawnSync(bash, ['-euc', [
+      'repo="$1"', 'stage="$PWD"', 'source "$repo/scripts/build-windows.sh"',
+      'source "$repo/scripts/common.sh"', 'prepare_opengo', 'archive_windows OpenGo.zip',
+    ].join('\n'), 'test', repo.replaceAll('\\', '/')], {
+      cwd: stage, windowsHide: true, encoding: 'utf8', env: { ...process.env, TZ: reverse ? 'UTC+8' : 'UTC-9' },
+    });
+    assert.equal(run.status, 0, run.error?.message || run.stderr);
+    mkdirSync(join(stage, 'check'));
+    const unzip = process.platform === 'win32'
+      ? spawnSync('tar.exe', ['-xf', 'OpenGo.zip', '-C', 'check'], { cwd: stage, windowsHide: true })
+      : spawnSync('unzip', ['-q', 'OpenGo.zip', '-d', 'check'], { cwd: stage });
+    assert.equal(unzip.status, 0, unzip.stderr?.toString());
+    assert.deepEqual(readdirSync(join(stage, 'check')), ['OpenGo']);
+    for (const [name, data] of files) {
+      assert.deepEqual(readFileSync(join(stage, 'check/OpenGo', name)), Buffer.from(data));
+    }
+    return readFileSync(join(stage, 'OpenGo.zip'));
+  };
+  const first = build(false, 1);
+  assert.deepEqual(first, build(true, 1));
+  assert.notDeepEqual(first, build(true, 2));
+});
 
 test('the release launcher has no build timestamp and repeats byte for byte', async t => {
   const repo = resolve(import.meta.dirname, '..');

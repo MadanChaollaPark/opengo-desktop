@@ -8,6 +8,20 @@ build_windows_launcher() (
         -Wl,--no-insert-timestamp OpenGo.c "$stage/icon.o" -o "$app/OpenGo.exe" -luser32 -lshell32 -lgdi32 -lcomdlg32
 )
 
+archive_windows() (
+    local name="$1" timestamp tree
+    cd "$stage" || return
+    # The verified source repository is private to this build. Use its
+    # temporary index to sort entries and normalize Windows file modes.
+    unset GIT_INDEX_FILE
+    export TZ=UTC GIT_ATTR_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+    local git_stage=(git --git-dir=source.git --work-tree=. -c core.autocrlf=false)
+    timestamp="$("${git_stage[@]}" show -s --format=%ct "$opengo_commit")" || return
+    "${git_stage[@]}" add --force --chmod=-x -- OpenGo || return
+    tree="$("${git_stage[@]}" write-tree)" || return
+    "${git_stage[@]}" archive --format=zip -6 --mtime="@$timestamp" -o "$name" "$tree" OpenGo
+)
+
 if [[ "${BASH_SOURCE[0]}" != "$0" ]]; then return; fi
 
 set -euo pipefail
@@ -68,5 +82,6 @@ build_windows_launcher
 cp "$repo/tests/sample.sgf" "$app/"
 cp "$repo/src/Windows.txt" "$app/README.txt"
 name="OpenGo-$version-windows-x64.zip"
-(cd "$stage" && zip -q -r -X -6 "$name" OpenGo && unzip -tq "$name")
+archive_windows "$name"
+unzip -tq "$stage/$name"
 finish_package "$name"
