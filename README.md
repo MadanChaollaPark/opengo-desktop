@@ -17,7 +17,7 @@ If the local server times out or stops unexpectedly, choose **Retry server** in 
 1. Open an SGF or choose **Review finished game in Studio** after an online game.
 2. Under **AI review → Depth**, **Standard** uses the number of visits in Settings (125 by default). Choose **Quick** to limit game review to 24 visits per position. Quick is less precise and leaves live analysis unchanged.
 3. Select **Review game**. The graph fills as results arrive. An estimate appears after four positions. **Review moves** filters the largest drops by player. KataGo evaluates both sides so each move has before and after values.
-4. To stop, choose **Cancel**. **Review remaining** reuses valid results that meet the selected visit budget. For a deeper pass after Quick, switch to Standard and choose **Review game**.
+4. To stop, choose **Cancel**. **Review remaining** skips unchanged positions that reached the selected visit target. It also skips completed searches that finished below target with the same visit and time limits. Older files without saved limits use the actual visit count. For a fresh pass, choose **Review game**.
 
 During engine startup, **Queue review** saves your selection in the current tab. Keep the tab open. Analysis begins automatically when KataGo is ready. You can cancel while waiting. **Review in Studio** uses the same queue for imported records.
 
