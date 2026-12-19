@@ -7,6 +7,12 @@ import { pathToFileURL } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 
+function checkEngine(state) {
+  if (state.engine === 'error' || (state.engine === 'missing' && !state.setup?.running)) {
+    throw new Error(state.message || 'KataGo is unavailable. Run engine setup in Studio and retry.');
+  }
+}
+
 export async function runReview(origin, resources, file, visits, signal) {
   const fromApp = name => import(pathToFileURL(join(resources, 'opengo/app/web/js', name)));
   const { parseSgf } = await fromApp('sgf.mjs');
@@ -40,9 +46,13 @@ export async function runReview(origin, resources, file, visits, signal) {
         const messages = (buffered + chunk).split('\n\n');
         buffered = messages.pop();
         for (const message of messages) {
-          const [, type, payload] = /^event: (analysis|analysisError)\ndata: (.+)$/m.exec(message) ?? [];
+          const [, type, payload] = /^event: (analysis|analysisError|status)\ndata: (.+)$/m.exec(message) ?? [];
           if (!payload) continue;
           const result = JSON.parse(payload);
+          if (type === 'status') {
+            checkEngine(result);
+            continue;
+          }
           if (result.id !== id || result.isDuringSearch) continue;
           assert.equal(type, 'analysis', result.message);
           first ??= Math.round(performance.now() - start);
@@ -84,7 +94,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     const response = await fetch(origin + 'api/status', { signal });
     assert.equal(response.status, 200, 'Could not read engine status');
     state = await response.json();
-    assert.notEqual(state.engine, 'error', state.message);
+    checkEngine(state);
     if (state.engine !== 'ready') await delay(500, undefined, { signal });
   } while (state.engine !== 'ready');
   const stats = await runReview(origin, resources, file, Number(visits), signal);
