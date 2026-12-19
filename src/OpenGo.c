@@ -77,8 +77,13 @@ static void launch(void) {
             fatal(L"Could not locate your local application data.");
         join(stateDir, local, L"OpenGo Desktop");
     }
-    if (!CreateDirectoryW(stateDir, NULL) && GetLastError() != ERROR_ALREADY_EXISTS)
-        fatal(L"Could not create the OpenGo data folder.");
+    if (!CreateDirectoryW(stateDir, NULL)) {
+        DWORD attrs = GetFileAttributesW(stateDir);
+        if (attrs == INVALID_FILE_ATTRIBUTES || !(attrs & FILE_ATTRIBUTE_DIRECTORY)) {
+            showRetry(L"Cannot open data folder. See Log folder.");
+            return;
+        }
+    }
     if (!SetEnvironmentVariableW(L"OPENGO_STATE_DIR", stateDir)) fatal(L"Could not set the data folder.");
     // Verify CPU recovery from an unavailable primary without modifying the installation.
     WCHAR fallback[2];
@@ -96,7 +101,14 @@ static void launch(void) {
     if (!logFile) {
         join(logPath, stateDir, L"server.log");
         logFile = CreateFileW(logPath, GENERIC_WRITE, FILE_SHARE_READ, &sa, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-        if (logFile == INVALID_HANDLE_VALUE) fatal(L"Cannot open server.log. Close other copies of OpenGo and try again.");
+        if (logFile == INVALID_HANDLE_VALUE) {
+            DWORD error = GetLastError();
+            logFile = NULL;
+            showRetry(error == ERROR_SHARING_VIOLATION || error == ERROR_LOCK_VIOLATION
+                      ? L"Log busy. Close other copies and retry."
+                      : L"Cannot write server.log. Check permissions.");
+            return;
+        }
     } else {
         const char separator[] = "\n--- Restarting local server ---\n";
         DWORD written;
@@ -335,14 +347,24 @@ static LRESULT CALLBACK handleMessage(HWND window, UINT msg, WPARAM w, LPARAM l)
             if (LOWORD(w) == OPEN) {
                 if (!server) launch();
                 else if (!testing) openBrowser();
-            } else if (LOWORD(w) == LOG) ShellExecuteW(window, L"open", stateDir, NULL, NULL, SW_SHOWNORMAL);
-            else if (!testing && (LOWORD(w) == FOX || LOWORD(w) == WBADUK)) chooseClient(LOWORD(w) == FOX);
+            } else if (LOWORD(w) == LOG) {
+                DWORD attrs = GetFileAttributesW(stateDir);
+                if (attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY) &&
+                    (INT_PTR)ShellExecuteW(window, L"open", stateDir, NULL, NULL, SW_SHOWNORMAL) > 32) return 0;
+                if (!testing) {
+                    WCHAR problem[N+256];
+                    StringCchPrintfW(problem, ARRAYSIZE(problem),
+                        L"OpenGo could not open its data folder.\n\n%ls\n\n"
+                        L"Check that this location is a writable folder. If a file has the same name, move it and retry.", stateDir);
+                    MessageBoxW(window, problem, L"OpenGo data folder", MB_OK | MB_ICONERROR);
+                }
+            } else if (!testing && (LOWORD(w) == FOX || LOWORD(w) == WBADUK)) chooseClient(LOWORD(w) == FOX);
             else if (LOWORD(w) == QUIT) SendMessageW(window, WM_CLOSE, 0, 0);
             return 0;
         case WM_CLOSE: {
             ShowWindow(window, SW_HIDE);
             BOOL clean = stopServer(USER_QUIT);
-            CloseHandle(logFile);
+            if (logFile) CloseHandle(logFile);
             DestroyWindow(window);
             PostQuitMessage(clean ? 0 : 1);
             return 0;

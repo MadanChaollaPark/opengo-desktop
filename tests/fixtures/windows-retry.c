@@ -29,7 +29,7 @@ static void expectRetry(LPCWSTR reason) {
     assert(size.cx <= 324); // Production status field is 334 pixels wide.
     SelectObject(dc, old);
     ReleaseDC(statusLine, dc);
-    assert(logFile && logFile != INVALID_HANDLE_VALUE);
+    assert(logFile != INVALID_HANDLE_VALUE);
 }
 
 static void expectReady(void) {
@@ -58,6 +58,33 @@ static int closeLauncher(void) {
     assert(PeekMessageW(&message, NULL, WM_QUIT, WM_QUIT, PM_REMOVE));
     assert(message.message == WM_QUIT);
     return (int)message.wParam;
+}
+
+static void checkProfileRecovery(void) {
+    WCHAR profile[N], path[N];
+    DWORD len = GetEnvironmentVariableW(L"OPENGO_TEST_STATE_DIR", profile, N);
+    assert(len && len < N);
+    HANDLE file = CreateFileW(profile, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+    assert(file != INVALID_HANDLE_VALUE);
+    CloseHandle(file);
+    handleMessage(mainWindow, WM_COMMAND, OPEN, 0);
+    expectRetry(L"data folder");
+    assert(!logFile);
+    assert(MoveFileW(profile, L"blocked-profile.saved"));
+    assert(CreateDirectoryW(profile, NULL));
+
+    // Another copy owns this log. Retry must leave its diagnostics intact.
+    join(path, profile, L"server.log");
+    file = CreateFileW(path, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+    assert(file != INVALID_HANDLE_VALUE);
+    DWORD written;
+    assert(WriteFile(file, "active", 6, &written, NULL) && written == 6);
+    for (int i = 0; i < 2; ++i) {
+        handleMessage(mainWindow, WM_COMMAND, OPEN, 0);
+        expectRetry(L"Log busy");
+        assert(!logFile && GetFileSize(file, NULL) == 6);
+    }
+    CloseHandle(file);
 }
 
 static void checkIncompletePackage(void) {
@@ -107,7 +134,9 @@ int wmain(void) {
     serverLine("OPENGO_READY http://127.0.0.1:80/path", TRUE);
     assert(!address[0]);
 
+    checkProfileRecovery();
     checkIncompletePackage();
+    assert(logFile && logFile != INVALID_HANDLE_VALUE);
     startAttempt(L"fail");
     assert(WaitForSingleObject(server, 10000) == WAIT_OBJECT_0);
     expectRetry(L"stopped");
