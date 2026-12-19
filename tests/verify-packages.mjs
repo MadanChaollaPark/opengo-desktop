@@ -1,15 +1,17 @@
-// Compare a Windows ZIP and a mounted Mac image, or check an extracted Windows build alone.
+// Compare a Windows ZIP and a mounted Mac image, or check Windows independently.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pinnedSource, regularFile as read, verifyResources, verifyWindowsRuntime } from './package-resources.mjs';
+import { unpackWindows } from './package-archive.mjs';
 
-const [mac, artifact] = process.argv.slice(2);
-assert.ok(mac && artifact && process.argv.length === 4,
-  'Expected OpenGo.app and a Windows ZIP, or --windows-dir and an extracted OpenGo folder');
-const directoryOnly = mac === '--windows-dir';
+const [target, artifact] = process.argv.slice(2);
+const directoryOnly = target === '--windows-dir';
+const windowsOnly = directoryOnly || target === '--windows-zip';
+assert.ok(target && artifact && process.argv.length === 4 && (windowsOnly || !target.startsWith('-')),
+  'Expected OpenGo.app and a Windows ZIP, --windows-zip and a ZIP, or --windows-dir and an extracted folder');
 const tmp = mkdtempSync(join(tmpdir(), 'OpenGo verify '));
 const repo = resolve(import.meta.dirname, '..');
 
@@ -43,18 +45,16 @@ function verifyMac(mac) {
 }
 
 try {
+  const win = directoryOnly ? resolve(artifact) : await unpackWindows(resolve(artifact), join(tmp, 'windows'));
   const pinned = pinnedSource(repo, join(tmp, 'source'));
-  const unpacked = join(tmp, 'windows');
-  const win = directoryOnly ? resolve(artifact) : join(unpacked, 'OpenGo');
-  if (!directoryOnly) execFileSync('unzip', ['-q', resolve(artifact), '-d', unpacked]);
   verifyWindows(win);
   verifyResources(join(win, 'resources'), pinned);
-  if (!directoryOnly) {
-    verifyMac(mac);
-    verifyResources(join(mac, 'Contents/Resources'), pinned);
+  if (!windowsOnly) {
+    verifyMac(target);
+    verifyResources(join(target, 'Contents/Resources'), pinned);
   }
-  const target = directoryOnly ? 'extracted Windows package' : 'both packages';
-  console.log('Verified ' + target + ' with ' + pinned.paths.length + ' pinned app files at ' + pinned.pin);
+  const label = directoryOnly ? 'extracted Windows package' : windowsOnly ? 'Windows ZIP' : 'both packages';
+  console.log('Verified ' + label + ' with ' + pinned.paths.length + ' pinned app files at ' + pinned.pin);
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

@@ -122,6 +122,14 @@ To benchmark a running build, pass its local URL with trailing slash, resources 
 "$app/Contents/Helpers/node" tests/review-runner.mjs http://127.0.0.1:17471/ "$app/Contents/Resources" tests/long.sgf 125
 ```
 
+Keep the generated `.zip.sha256` beside the ZIP. Both ZIP checks below stream the archive through SHA-256, require the checksum to name that exact file and check the member paths before extracting into a temporary directory. A matching checksum detects corruption. It does not authenticate the publisher.
+
+Use Git and Node.js 24 to check the Windows ZIP on its own. The verifier uses `tar.exe` on Windows and `unzip` on macOS and Linux.
+
+```sh
+node tests/verify-packages.mjs --windows-zip dist/OpenGo-0.3.0-windows-x64.zip
+```
+
 To check the two packages against the Git bundle, run this on the Mac build host. It verifies the native executable formats, model hash, deployment targets, code signature and bundled server and browser files.
 
 ```sh
