@@ -4,6 +4,7 @@ import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileS
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
+import { verifyWindowsLauncher } from './package-resources.mjs';
 
 test('Windows ZIPs preserve exact bytes and ignore staging times, file order and executable bits', t => {
   const repo = resolve(import.meta.dirname, '..');
@@ -69,6 +70,33 @@ test('the release launcher has no build timestamp and repeats byte for byte', as
     stages.push({ stage, bytes });
   }
   assert.ok(stages[0].bytes.equals(stages[1].bytes), 'the same launcher inputs produced different bytes');
+  await t.test('the launcher must identify OpenGo and match the packaged release version', () => {
+    const { stage, bytes } = stages[0];
+    const file = join(stage, 'stale.exe');
+    verifyWindowsLauncher(join(stage, 'OpenGo.exe'), repo);
+    const damage = (offset, error, mask = 1) => {
+      const changed = Buffer.from(bytes);
+      changed[offset] ^= mask;
+      writeFileSync(file, changed);
+      assert.throws(() => verifyWindowsLauncher(file, repo), error);
+    };
+    for (const field of ['ProductName', 'OriginalFilename', 'FileVersion', 'ProductVersion']) {
+      const key = Buffer.from(field + '\0', 'utf16le');
+      const at = bytes.indexOf(key);
+      assert.ok(at > 0);
+      damage(Math.ceil((at + key.length) / 4) * 4, new RegExp(field));
+      damage(at - 5, new RegExp('invalid ' + field));
+    }
+    const fixed = bytes.indexOf(Buffer.from('bd04effe00000100', 'hex'));
+    assert.ok(fixed > 0);
+    damage(fixed + 8, /numeric FileVersion/);
+    damage(fixed + 20, /numeric ProductVersion/);
+    damage(fixed, /VS_FIXEDFILEINFO/);
+    const header = bytes.indexOf(Buffer.from('VS_VERSION_INFO\0', 'utf16le'));
+    assert.ok(header > 6);
+    damage(header, /missing VERSIONINFO/);
+    damage(header - 5, /truncated VERSIONINFO/, 0x80);
+  });
   if (process.platform !== 'win32') return;
   // Allow the PowerShell readiness (45 s) and Quit (15 s) checks to fail
   // normally, including on a busy machine starting Windows PowerShell.

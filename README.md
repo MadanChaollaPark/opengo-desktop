@@ -139,7 +139,7 @@ Package checks also compare the Windows sample game and instructions or the Mac 
 
 Keep the generated `.zip.sha256` beside the ZIP. Both ZIP checks below stream the archive through SHA-256, require the checksum to name that exact file and check the member paths before extracting into a temporary directory. A matching checksum detects corruption. It does not authenticate the publisher.
 
-Use Git and Node.js 24 to check the Windows ZIP on its own. The verifier uses `tar.exe` on Windows and `unzip` on macOS and Linux.
+Use Git and Node.js 24 to check the Windows ZIP on its own. The verifier uses `tar.exe` on Windows and `unzip` on macOS and Linux. It checks the launcher’s product name, original filename and numeric and displayed versions against the release in `src/Info.plist`. These metadata checks do not authenticate the executable.
 
 ```sh
 node tests/verify-packages.mjs --windows-zip dist/OpenGo-0.3.0-windows-x64.zip

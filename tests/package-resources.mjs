@@ -60,6 +60,7 @@ export function verifyWindowsExecutable(file, subsystem) {
   const entry = binary.readUInt32LE(optional + 16);
   assert.ok(sections + count * 40 <= headers && headers <= binary.length, file + ' has a truncated section table');
   let hasEntry = false;
+  let resources;
   for (let i = 0; i < count; i++) {
     const at = sections + i * 40;
     const length = binary.readUInt32LE(at + 16);
@@ -69,9 +70,51 @@ export function verifyWindowsExecutable(file, subsystem) {
     const relativeEntry = entry - binary.readUInt32LE(at + 12);
     const executable = binary.readUInt32LE(at + 36) & 0x20000000;
     const mapped = binary.readUInt32LE(at + 8);
+    if (binary.toString('latin1', at, at + 6) === '.rsrc\0') {
+      resources = binary.subarray(offset, offset + Math.min(length, mapped));
+    }
     if (executable && relativeEntry >= 0 && relativeEntry < Math.min(length, mapped)) hasEntry = true;
   }
   assert.ok(hasEntry, file + ' entry point must be in executable file data');
+  return resources;
+}
+
+export function verifyWindowsLauncher(file, repo) {
+  const resources = verifyWindowsExecutable(file, 2);
+  const plist = regularFile(join(repo, 'src/Info.plist')).toString();
+  const version = /<key>CFBundleShortVersionString<\/key>\s*<string>(\d+\.\d+\.\d+)<\/string>/.exec(plist)?.[1];
+  assert.ok(version, 'Missing release version in Info.plist');
+
+  // OpenGo.rc emits a single VERSIONINFO block. Its UTF-16 keys start
+  // after three WORDs and values begin at the next DWORD boundary.
+  const key = name => Buffer.from(name + '\0', 'utf16le');
+  const align = n => Math.ceil(n / 4) * 4;
+  const header = key('VS_VERSION_INFO');
+  const start = (resources?.indexOf(header) ?? -1) - 6;
+  assert.ok(start >= 0 && start % 4 === 0, file + ' missing VERSIONINFO');
+  const size = resources.readUInt16LE(start);
+  const fixed = align(6 + header.length);
+  assert.ok(size >= fixed + 52 && start + size <= resources.length, file + ' truncated VERSIONINFO');
+  const info = resources.subarray(start, start + size);
+  assert.ok(info.readUInt16LE(2) === 52 && info.readUInt16LE(4) === 0 &&
+    info.readUInt32LE(fixed) === 0xfeef04bd, file + ' invalid VS_FIXEDFILEINFO');
+  for (const [name, offset] of [['FileVersion', 8], ['ProductVersion', 16]]) {
+    // The major and build components are the high words of the two DWORDs.
+    const parts = [2, 0, 6, 4].map(i => info.readUInt16LE(fixed + offset + i));
+    assert.equal(parts.join('.'), version + '.0', file + ' numeric ' + name);
+  }
+  for (const [name, value] of Object.entries({
+    ProductName: 'OpenGo', OriginalFilename: 'OpenGo.exe', FileVersion: version, ProductVersion: version,
+  })) {
+    const field = key(name);
+    const at = info.indexOf(field, fixed + 52);
+    assert.ok(at >= 6 && at % 4 === 2, file + ' missing ' + name);
+    const from = align(at + field.length);
+    const end = from + info.readUInt16LE(at - 4) * 2;
+    const fieldEnd = at - 6 + info.readUInt16LE(at - 6);
+    assert.ok(info.readUInt16LE(at - 2) === 1 && end <= fieldEnd && fieldEnd <= info.length, file + ' invalid ' + name);
+    assert.equal(info.toString('utf16le', from, end), value + '\0', file + ' ' + name);
+  }
 }
 
 export function verifyWindowsRuntime(runtime, manifest) {

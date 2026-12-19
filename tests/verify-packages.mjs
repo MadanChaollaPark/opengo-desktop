@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pinnedSource, regularFile as read, verifyResources, verifySupportFiles,
-  verifyWindowsExecutable, verifyWindowsRuntime } from './package-resources.mjs';
+  verifyWindowsExecutable, verifyWindowsLauncher, verifyWindowsRuntime } from './package-resources.mjs';
 import { unpackWindows } from './package-archive.mjs';
 
 const [target, artifact] = process.argv.slice(2);
@@ -19,7 +19,7 @@ const repo = resolve(import.meta.dirname, '..');
 
 function verifyWindows(win) {
   verifyWindowsRuntime(join(win, 'runtime'), read(join(repo, 'scripts/windows-runtime.sha256')).toString());
-  verifyWindowsExecutable(join(win, 'OpenGo.exe'), 2);
+  verifyWindowsLauncher(join(win, 'OpenGo.exe'), repo);
   verifyWindowsExecutable(join(win, 'runtime/node.exe'), 3);
   for (const backend of ['opencl', 'eigen']) {
     const dir = join(win, 'runtime', backend);
