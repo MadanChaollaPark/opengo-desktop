@@ -1,5 +1,15 @@
 #!/bin/bash
 # Cross-build a portable Windows 10/11 x64 folder. No system Node or GPU SDK.
+build_windows_launcher() (
+    cd "$repo/src" || return
+    x86_64-w64-mingw32-windres OpenGo.rc -O coff -o "$stage/icon.o" || return
+    # Keep the PE header independent of the build clock.
+    x86_64-w64-mingw32-clang -std=c11 -O2 -Wall -Wextra -Werror -municode -mwindows -s \
+        -Wl,--no-insert-timestamp OpenGo.c "$stage/icon.o" -o "$app/OpenGo.exe" -luser32 -lshell32 -lgdi32 -lcomdlg32
+)
+
+if [[ "${BASH_SOURCE[0]}" != "$0" ]]; then return; fi
+
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 source "$repo/scripts/common.sh"
@@ -54,12 +64,7 @@ done
     diff -u "$repo/scripts/windows-runtime.sha256" "$stage/windows-runtime.sha256"
 )
 unzip -p "$downloads/katago-eigen.zip" README.txt > "$licenses/KataGo-README.txt"
-(
-    cd "$repo/src"
-    x86_64-w64-mingw32-windres OpenGo.rc -O coff -o "$stage/icon.o"
-    x86_64-w64-mingw32-clang -std=c11 -O2 -Wall -Wextra -Werror -municode -mwindows -s \
-        OpenGo.c "$stage/icon.o" -o "$app/OpenGo.exe" -luser32 -lshell32 -lgdi32 -lcomdlg32
-)
+build_windows_launcher
 cp "$repo/tests/sample.sgf" "$app/"
 cp "$repo/src/Windows.txt" "$app/README.txt"
 name="OpenGo-$version-windows-x64.zip"
