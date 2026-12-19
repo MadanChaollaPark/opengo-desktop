@@ -99,6 +99,8 @@ The scripts reuse verified downloads in `.build/downloads/`. Each run extracts s
 
 The Windows build uses the pinned app commit’s timestamp for ZIP entries. A temporary Git index in the build directory fixes file order and permissions. To check repeatability, build twice with the same toolchain and compare the ZIP checksums.
 
+Both builds reserve a per-archive update directory under `dist/` while installing an archive and its checksum. A failed replacement or final verification restores the previous files. If a hard interruption leaves an update directory behind, check that no other build is using it and preserve any `previous-` backups before moving it aside. Verify the archive against its named checksum before distribution.
+
 On Windows with LLVM-MinGW on PATH, `node --test tests/windows-retry.test.mjs` exercises launcher recovery and shutdown with a local test server. To inspect the extracted folder without launching its executables, run `node tests/verify-packages.mjs --windows-dir C:\Games\OpenGo` from the checkout with Git and Node.js 24 on PATH. This checks the executable headers, model, desktop bootstrap, pinned app files and the full Studio checksum list.
 
 Both the build and the folder check compare Node, both KataGo executables and their DLLs with `scripts/windows-runtime.sha256`. When updating those dependencies, first verify the upstream ZIP checksums and extract the runtime into a fresh folder as in `scripts/build-windows.sh`. From that runtime directory, run `(export LC_ALL=C && shasum -a 256 eigen/* node.exe opencl/*)`. Review the changes to the file list and digests before replacing the manifest.

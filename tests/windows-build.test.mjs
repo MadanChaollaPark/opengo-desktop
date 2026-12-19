@@ -70,12 +70,15 @@ test('the release launcher has no build timestamp and repeats byte for byte', as
   }
   assert.ok(stages[0].bytes.equals(stages[1].bytes), 'the same launcher inputs produced different bytes');
   if (process.platform !== 'win32') return;
+  // Allow the PowerShell readiness (45 s) and Quit (15 s) checks to fail
+  // normally, including on a busy machine starting Windows PowerShell.
+  const smokeTimeout = 120000;
   await t.test('the smoke test reports the startup failure before removing the temporary profile', () => {
     const { stage } = stages[0];
     const verify = expected => {
       const check = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
         '-File', join(repo, 'tests/verify-windows.ps1'), '-App', stage], {
-        encoding: 'utf8', windowsHide: true, timeout: 30000, env: { ...process.env, TEMP: stage, TMP: stage },
+        encoding: 'utf8', windowsHide: true, timeout: smokeTimeout, env: { ...process.env, TEMP: stage, TMP: stage },
       });
       if (check.error) throw check.error;
       assert.equal(check.status, 1);
@@ -104,6 +107,10 @@ test('the release launcher has no build timestamp and repeats byte for byte', as
     // and a recording runner so this test never needs a network or GPU.
     writeFileSync(join(stage, 'resources/desktop-server.cjs'), [
       "const fs = require('node:fs');",
+      // A killed PowerShell parent cannot send Quit. End the fixture first
+      // so the test-mode launcher also exits and releases its directory.
+      "const remaining = Number(process.env.OPENGO_FIXTURE_DEADLINE) - Date.now();",
+      "setTimeout(() => process.exit(1), Math.max(1, remaining)).unref();",
       "fs.mkdirSync('engine');",
       "fs.writeFileSync('engine/desktop-v1.json', JSON.stringify({slot:'primary',backend:'eigen'}));",
       "const server = require('node:http').createServer((req,res) => {",
@@ -119,7 +126,8 @@ test('the release launcher has no build timestamp and repeats byte for byte', as
     const verify = (...args) => {
       const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
         '-File', script, '-App', stage, ...args], {
-        encoding: 'utf8', windowsHide: true, timeout: 30000, env: { ...process.env, TEMP: stage, TMP: stage },
+        encoding: 'utf8', windowsHide: true, timeout: smokeTimeout,
+        env: { ...process.env, TEMP: stage, TMP: stage, OPENGO_FIXTURE_DEADLINE: String(Date.now() + 90000) },
       });
       if (result.error) throw result.error;
       assert.equal(result.status, 0, result.stdout + result.stderr);
@@ -128,5 +136,12 @@ test('the release launcher has no build timestamp and repeats byte for byte', as
     assert.deepEqual(verify('-LongGameVisits', '4'), ['REVIEW 12 16', 'REVIEW 4 200']);
     assert.deepEqual(verify('-LongGame'), ['REVIEW 12 16', 'REVIEW 24 200', 'REVIEW 125 200']);
     assert.deepEqual(verify(), ['REVIEW 12 16']);
+    const orphan = spawnSync(join(stage, 'OpenGo.exe'), ['--test'], {
+      windowsHide: true, timeout: smokeTimeout, env: { ...process.env,
+        OPENGO_TEST_STATE_DIR: join(stage, 'abandoned'), OPENGO_FIXTURE_DEADLINE: '0' },
+    });
+    if (orphan.error) throw orphan.error;
+    assert.equal(orphan.status, 1);
+    assert.match(readFileSync(join(stage, 'abandoned/server.log'), 'utf8'), /exited unexpectedly with code 1/);
   });
 });

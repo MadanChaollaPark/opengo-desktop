@@ -16,19 +16,48 @@ verified_archive() {
 }
 
 finish_package() (
-    local name="$1" output
+    local name="$1" output file update="$dist/.$1.update" installing=0
     # A failed checksum must leave the last successful build and checksum intact.
     cd "$stage" || return
     shasum -a 256 "$name" > "$name.sha256" || return
     shasum -a 256 --status -c "$name.sha256" || return
-    for output in "$dist/$name" "$dist/$name.sha256"; do
+    # Serialize replacements of the same artifact, keeping backups on the
+    # destination volume until the installed checksum has been checked.
+    if ! mkdir "$update"; then
+        printf 'Cannot reserve %s. Check for an active build or an interrupted update.\n' "$update" >&2
+        return 1
+    fi
+    finish_update() {
+        local status=$? item
+        for item in "$name" "$name.sha256"; do
+            # A successful rename consumed the candidate. Restore only
+            # entries we replaced, leaving untouched destinations alone.
+            if (( status && installing )) && [[ ! -f "$update/$item" ]]; then
+                if [[ -f "$update/previous-$item" ]]; then
+                    mv "$update/previous-$item" "$dist/$item" || return
+                else
+                    rm -f "$dist/$item" || return
+                fi
+            fi
+            rm -f "$update/$item" "$update/previous-$item" || return
+        done
+        rmdir "$update"
+    }
+    trap finish_update EXIT
+    for file in "$name" "$name.sha256"; do
+        output="$dist/$file"
         if [[ -L "$output" || ( -e "$output" && ! -f "$output" ) ]]; then
             printf 'Expected a regular file at %s\n' "$output" >&2
             return 1
         fi
+        if [[ -f "$output" ]]; then
+            cp -p "$output" "$update/previous-$file" || return
+        fi
+        mv "$file" "$update/$file" || return
     done
-    mv "$name" "$dist/$name" || return
-    mv "$name.sha256" "$dist/$name.sha256" || return
+    installing=1
+    mv "$update/$name" "$dist/$name" || return
+    mv "$update/$name.sha256" "$dist/$name.sha256" || return
     cd "$dist" || return
     shasum -a 256 --status -c "$name.sha256" || return
     printf 'Built %s\n' "$dist/$name"
