@@ -152,6 +152,10 @@ int wmain(void) {
     assert(logFile && logFile != INVALID_HANDLE_VALUE);
     startAttempt(L"fail");
     assert(WaitForSingleObject(server, 10000) == WAIT_OBJECT_0);
+    // The child may also exit between the monitor's initial liveness check
+    // and reading a buffered readiness line.
+    readOutput(TRUE);
+    assert(!address[0]);
     expectRetry(L"stopped");
     HANDLE originalLog = logFile;
 
@@ -179,8 +183,14 @@ int wmain(void) {
     startAttempt(L"ready");
     expectReady();
     serverLine("OPENGO_MODULE_NOT_FOUND", TRUE);
+    HANDLE running = server;
+    handleMessage(mainWindow, WM_COMMAND, OPEN, 0);
+    assert(server == running && address[0]);
     assert(TerminateProcess(server, 7));
     assert(WaitForSingleObject(server, 10000) == WAIT_OBJECT_0);
+    // Open can arrive from another launcher before the next monitor tick.
+    handleMessage(mainWindow, WM_COMMAND, OPEN, 0);
+    assert(!server && !address[0]);
     expectRetry(L"stopped");
 
     startAttempt(L"ready");

@@ -198,6 +198,10 @@ static const char *parsePort(const char *start, unsigned *port) {
     return start;
 }
 
+static BOOL serverRunning(void) {
+    return server && WaitForSingleObject(server, 0) == WAIT_TIMEOUT;
+}
+
 static void serverLine(const char *line, BOOL acceptReady) {
     if (address[0] || startupProblem[0]) return;
     const char ready[] = "OPENGO_READY http://127.0.0.1:";
@@ -205,7 +209,7 @@ static void serverLine(const char *line, BOOL acceptReady) {
     if (acceptReady && !strncmp(line, ready, sizeof(ready)-1)) {
         unsigned port;
         const char *end = parsePort(line + sizeof(ready)-1, &port);
-        if (!end || strcmp(end, "/")) return;
+        if (!end || strcmp(end, "/") || !serverRunning()) return;
         StringCchPrintfW(address, ARRAYSIZE(address), L"http://127.0.0.1:%u/", port);
         SetWindowTextW(statusLine, address);
         EnableWindow(openButton, TRUE);
@@ -307,7 +311,7 @@ static BOOL stopServer(enum StopReason reason) {
 static void monitorServer(void) {
     if (!server) return;
     enum StopReason reason = SERVER_EXITED;
-    if (WaitForSingleObject(server, 0) == WAIT_TIMEOUT) {
+    if (serverRunning()) {
         readOutput(TRUE);
         if (address[0] || GetTickCount64() < deadline) return;
         TerminateJobObject(job, 1);
@@ -360,7 +364,11 @@ static LRESULT CALLBACK handleMessage(HWND window, UINT msg, WPARAM w, LPARAM l)
         case WM_COMMAND:
             if (LOWORD(w) == OPEN) {
                 if (!server) launch();
-                else if (!testing) openBrowser();
+                else if (address[0]) {
+                    // A click or second launch can beat the next timer tick.
+                    if (!serverRunning()) monitorServer();
+                    else if (!testing) openBrowser();
+                }
             } else if (LOWORD(w) == LOG) {
                 DWORD attrs = GetFileAttributesW(stateDir);
                 if (attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY) &&
