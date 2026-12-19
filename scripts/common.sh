@@ -15,6 +15,25 @@ verified_archive() {
     printf '%s  %s\n' "$checksum" "$destination" | shasum -a 256 -c -
 }
 
+finish_package() (
+    local name="$1" output
+    # A failed checksum must leave the last successful build and checksum intact.
+    cd "$stage" || return
+    shasum -a 256 "$name" > "$name.sha256" || return
+    shasum -a 256 --status -c "$name.sha256" || return
+    for output in "$dist/$name" "$dist/$name.sha256"; do
+        if [[ -L "$output" || ( -e "$output" && ! -f "$output" ) ]]; then
+            printf 'Expected a regular file at %s\n' "$output" >&2
+            return 1
+        fi
+    done
+    mv "$name" "$dist/$name" || return
+    mv "$name.sha256" "$dist/$name.sha256" || return
+    cd "$dist" || return
+    shasum -a 256 --status -c "$name.sha256" || return
+    printf 'Built %s\n' "$dist/$name"
+)
+
 prepare_sources() {
     # Cache verified downloads only. A stamp on a mutable source tree cannot
     # detect removed headers or changes left by an earlier configure step.

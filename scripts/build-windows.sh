@@ -64,6 +64,4 @@ cp "$repo/tests/sample.sgf" "$app/"
 cp "$repo/src/Windows.txt" "$app/README.txt"
 name="OpenGo-$version-windows-x64.zip"
 (cd "$stage" && zip -q -r -X -6 "$name" OpenGo && unzip -tq "$name")
-mv "$stage/$name" "$dist/$name"
-(cd "$dist" && shasum -a 256 "$name" > "$name.sha256")
-printf 'Built %s\n' "$dist/$name"
+finish_package "$name"

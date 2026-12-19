@@ -96,6 +96,4 @@ version="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$conte
 name="OpenGo-$version-arm64-local-test.dmg"
 hdiutil create -volname "OpenGo" -srcfolder "$stage/image" -fs HFS+ -format UDZO "$stage/$name"
 hdiutil verify "$stage/$name"
-mv "$stage/$name" "$dist/$name"
-(cd "$dist" && shasum -a 256 "$name" > "$name.sha256")
-printf 'Built %s\n' "$dist/$name"
+finish_package "$name"
