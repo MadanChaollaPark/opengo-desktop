@@ -1,7 +1,9 @@
 # Run from a checkout on Windows, passing the extracted OpenGo directory.
+[CmdletBinding(DefaultParameterSetName = 'Standard')]
 param(
     [Parameter(Mandatory)][string]$App,
-    [switch]$LongGame,
+    [Parameter(ParameterSetName = 'Standard')][switch]$LongGame,
+    [Parameter(ParameterSetName = 'Single', Mandatory)][ValidateRange(1, 10000000)][int]$LongGameVisits,
     [switch]$ForceFallback
 )
 $ErrorActionPreference = 'Stop'
@@ -66,11 +68,10 @@ try {
             throw 'The missing primary engine did not trigger the packaged CPU fallback.'
         }
     }
-    if ($LongGame) {
-        foreach ($visits in 24,125) {
-            & $runtime $runner $origin $resources (Join-Path $PSScriptRoot 'long.sgf') $visits 200
-            if ($LASTEXITCODE -ne 0) { throw "Long game review failed at $visits visits." }
-        }
+    $targets = if ($LongGame) { 24, 125 } elseif ($LongGameVisits) { $LongGameVisits }
+    foreach ($visits in $targets) {
+        & $runtime $runner $origin $resources (Join-Path $PSScriptRoot 'long.sgf') $visits 200
+        if ($LASTEXITCODE -ne 0) { throw "Long game review failed at $visits visits." }
     }
 } finally {
     $env:OPENGO_DESKTOP_PORT = $priorPort

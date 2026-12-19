@@ -53,4 +53,40 @@ test('the release launcher has no build timestamp and repeats byte for byte', as
       "console.error('unrelated log data'); console.log('OPENGO_INVALID_WEB_ASSETS'); process.exitCode = 1;");
     verify(/OPENGO_INVALID_WEB_ASSETS/);
   });
+  await t.test('Windows smoke checks keep the sample and select the requested long-game depths', () => {
+    const { stage } = stages[1];
+    mkdirSync(join(stage, 'runtime'));
+    mkdirSync(join(stage, 'resources'));
+    copyFileSync(process.execPath, join(stage, 'runtime/node.exe'));
+    const script = join(stage, 'verify-windows.ps1');
+    copyFileSync(join(repo, 'tests/verify-windows.ps1'), script);
+    // Use the real launcher and PowerShell script, with a local ready server
+    // and a recording runner so this test never needs a network or GPU.
+    writeFileSync(join(stage, 'resources/desktop-server.cjs'), [
+      "const fs = require('node:fs');",
+      "fs.mkdirSync('engine');",
+      "fs.writeFileSync('engine/desktop-v1.json', JSON.stringify({slot:'primary',backend:'eigen'}));",
+      "const server = require('node:http').createServer((req,res) => {",
+      "  if (req.url === '/') return res.writeHead(200, {'Content-Type':'text/html'}).end('<button>Online play</button>');",
+      "  res.setHeader('Content-Type','application/json');",
+      "  res.end(JSON.stringify({engine:'ready',backend:'eigen'}));",
+      "});",
+      "server.listen(0, '127.0.0.1', () => console.log('OPENGO_READY http://127.0.0.1:' + server.address().port + '/'));",
+      "process.stdin.on('end', () => server.close());",
+      "process.stdin.resume();",
+    ].join('\n'));
+    writeFileSync(join(stage, 'review-runner.mjs'), "console.log('REVIEW', ...process.argv.slice(-2));");
+    const verify = (...args) => {
+      const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+        '-File', script, '-App', stage, ...args], {
+        encoding: 'utf8', windowsHide: true, timeout: 30000, env: { ...process.env, TEMP: stage, TMP: stage },
+      });
+      if (result.error) throw result.error;
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      return result.stdout.match(/REVIEW \d+ \d+/g);
+    };
+    assert.deepEqual(verify('-LongGameVisits', '4'), ['REVIEW 12 16', 'REVIEW 4 200']);
+    assert.deepEqual(verify('-LongGame'), ['REVIEW 12 16', 'REVIEW 24 200', 'REVIEW 125 200']);
+    assert.deepEqual(verify(), ['REVIEW 12 16']);
+  });
 });

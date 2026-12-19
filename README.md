@@ -103,11 +103,12 @@ Both the build and the folder check compare Node, both KataGo executables and th
 
 Run the following commands in PowerShell from the checkout to test an extracted package. Each run uses a fresh profile, loads Studio, checks all 17 positions in the sample game and verifies that Quit releases the server port.
 
-The first command also reviews the 200-move game at 24 and 125 requested visits. Omit `-LongGame` for a shorter run. The second command simulates a missing OpenCL executable in the test profile and checks that the bundled Eigen CPU engine completes the review.
+The first command also reviews the 200-move game at 24 and 125 requested visits. The second simulates a missing OpenCL executable and checks that the bundled Eigen CPU engine reviews the sample. The third repeats that fallback check and adds one 200-move review at four requested visits per position. Use either `-LongGame` or `-LongGameVisits` for a long review.
 
 ```powershell
 .\tests\verify-windows.ps1 -App C:\Games\OpenGo -LongGame
 .\tests\verify-windows.ps1 -App C:\Games\OpenGo -ForceFallback
+.\tests\verify-windows.ps1 -App C:\Games\OpenGo -ForceFallback -LongGameVisits 4
 ```
 
 On the Mac build host, check a mounted DMG on its own with `node tests/verify-packages.mjs --mac-app /Volumes/OpenGo/OpenGo.app`. This verifies the signature, checks arm64 architecture, deployment targets and linked libraries for all four executables, and compares the app resources with Git.
