@@ -33,7 +33,8 @@ test('package reviews release their event stream and cancel only their own unfin
   const resources = mkdtempSync(join(build, 'review-runner-'));
   t.after(() => rmSync(resources, { recursive: true, force: true, maxRetries: 3 }));
   pinnedSource(root, join(resources, 'opengo'));
-  for (const mode of ['rejected', 'disconnected', 'aborted', 'engine failure', 'invalid visits', 'complete', 'cli']) {
+  for (const mode of ['rejected', 'disconnected', 'aborted', 'engine failure', 'invalid visits',
+    'missing final flag', 'no results', 'invalid last turn', 'complete', 'cli']) {
     await t.test(mode, async t => {
       let stream, closed, submitted;
       const cancelled = [];
@@ -74,7 +75,14 @@ test('package reviews release their event stream and cancel only their own unfin
             stream.write('event: status\ndata: {"engine":"ready"}\n\n');
             for (const turnNumber of body.analyzeTurns) {
               const visits = mode === 'invalid visits' ? '2' : turnNumber === 0 ? 1 : turnNumber === 1 ? 4 : 2;
-              const result = { id: submitted, turnNumber, rootInfo: { visits, winrate: 0.5, scoreLead: 0 } };
+              const result = { id: submitted, turnNumber, isDuringSearch: false,
+                rootInfo: { visits, winrate: 0.5, scoreLead: 0 }, moveInfos: [] };
+              if (mode === 'missing final flag') delete result.isDuringSearch;
+              if (mode === 'no results') result.noResults = true;
+              if (mode === 'invalid last turn' && turnNumber === body.analyzeTurns.at(-1)) result.moveInfos = null;
+              if (mode === 'complete') {
+                stream.write('event: analysis\ndata: ' + JSON.stringify({ ...result, isDuringSearch: true }) + '\n\n');
+              }
               stream.write('event: analysis\ndata: ' + JSON.stringify(result) + '\n\n');
             }
           }
@@ -116,7 +124,9 @@ test('package reviews release their event stream and cancel only their own unfin
         assert.ok(stats.positionsPerMinute > 0 && Number.isFinite(stats.positionsPerMinute));
       } else {
         const errors = { rejected: /Engine unavailable/, aborted: /abort/i, disconnected: /incomplete review/,
-          'engine failure': /Engine stopped/, 'invalid visits': /Invalid visit count/ };
+          'engine failure': /Engine stopped/, 'invalid visits': /Invalid visit count/,
+          'missing final flag': /Invalid final result/, 'no results': /Invalid final result/,
+          'invalid last turn': /Invalid final result for turn 16/ };
         await assert.rejects(review, errors[mode]);
       }
       assert.ok(submitted);

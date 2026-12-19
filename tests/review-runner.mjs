@@ -54,13 +54,18 @@ export async function runReview(origin, resources, file, visits, signal) {
             checkEngine(result);
             continue;
           }
-          if (result.id !== id || result.isDuringSearch) continue;
+          if (result.id !== id) continue;
           assert.equal(type, 'analysis', result.message);
-          first ??= Math.round(performance.now() - start);
-          assert.ok(pending.delete(result.turnNumber), 'unexpected or duplicate turn ' + result.turnNumber);
-          const { visits: count, winrate, scoreLead } = result.rootInfo;
+          if (result.isDuringSearch === true) continue;
+          assert.ok(pending.has(result.turnNumber), 'unexpected or duplicate turn ' + result.turnNumber);
+          assert.ok(result.isDuringSearch === false && !result.error && !result.noResults &&
+            Array.isArray(result.moveInfos) && result.moveInfos.every(info => typeof info?.move === 'string'),
+            'Invalid final result for turn ' + result.turnNumber);
+          const { visits: count, winrate, scoreLead } = result.rootInfo ?? {};
           assert.ok(Number.isSafeInteger(count) && count >= 1, 'Invalid visit count for turn ' + result.turnNumber);
           assert.ok(Number.isFinite(winrate) && winrate >= 0 && winrate <= 1 && Number.isFinite(scoreLead));
+          first ??= Math.round(performance.now() - start);
+          pending.delete(result.turnNumber);
           counts.push(count);
           for (const key of segment.targets.get(result.turnNumber)) results.set(key, result);
         }
