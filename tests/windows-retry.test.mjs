@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 
 const compiler = 'x86_64-w64-mingw32-clang';
-test('Windows launcher retries failed servers and drains large shutdown logs without a forced exit', {
+test('Windows launcher retries failed servers, reports failed shutdown and drains final logs', {
   skip: process.platform !== 'win32',
 }, t => {
   const build = join(import.meta.dirname, '..', '.build');
@@ -45,11 +45,26 @@ test('Windows launcher retries failed servers and drains large shutdown logs wit
     "if (process.env.OPENGO_FIXTURE === 'hang') writeSync(1, 'partial line');",
     "else writeSync(1, 'OPENGO_READY http://127.0.0.1:17478/\\n');",
     "process.stdin.on('end', () => {",
+    "  if (process.env.OPENGO_FIXTURE === 'bad-close') process.exit(9);",
+    "  if (process.env.OPENGO_FIXTURE === 'stuck-close') return setInterval(() => {}, 1000);",
     "  for (let i = 0; i < 64; ++i) writeSync(1, 'x'.repeat(4095) + '\\n');",
     "  writeSync(1, 'Clean shutdown\\n');",
     "});",
     "process.stdin.resume();",
   ].join('\n'));
+  for (const [mode, message] of [
+    ['bad-close', /local server exited with code 9 during shutdown/i],
+    ['stuck-close', /local server shutdown timed out/i],
+  ]) {
+    const profile = join(dir, mode);
+    const failed = spawnSync(executable, [], {
+      env: { ...process.env, OPENGO_TEST_STATE_DIR: profile, OPENGO_SHUTDOWN_FIXTURE: mode },
+      cwd: dir, windowsHide: true, timeout: 30000, encoding: 'utf8',
+    });
+    if (failed.error) throw failed.error;
+    assert.equal(failed.status, 1, mode + ': ' + failed.stderr);
+    assert.match(readFileSync(join(profile, 'server.log'), 'utf8'), message);
+  }
   const state = join(dir, 'test profile');
   const result = spawnSync(executable, [], {
     env: { ...process.env, OPENGO_TEST_STATE_DIR: state }, cwd: dir,
@@ -59,17 +74,18 @@ test('Windows launcher retries failed servers and drains large shutdown logs wit
   assert.equal(result.status, 0, result.stderr);
   const log = readFileSync(join(state, 'server.log'), 'utf8');
   assert.ok(log.endsWith('Clean shutdown\n'), 'server did not finish writing before exit');
+  const exited = code => '\nLocal server exited unexpectedly with code ' + code + '.\n';
   assert.deepEqual(log.split('\n--- Restarting local server ---\n'), [
-    'Startup failed\nOPENGO_READY http://127.0.0.1:17477/\n',
-    'OPENGO_PORTS_BUSY 17471 17480\n',
-    'OPENGO_PORTS_BUSY 65535 65535\r\n',
-    'OPENGO_PORTS_BUSY 0 1\nOPENGO_PORTS_BUSY 90 89\nOPENGO_PORTS_BUSY 65535 65536\nOPENGO_PORTS_BUSY 1 9!\n',
-    'OPENGO_MODULE_NOT_FOUND\n',
-    'OPENGO_INVALID_SERVER_MODULE\n',
-    'OPENGO_INVALID_SERVER_DEPENDENCY\n',
-    'OPENGO_INVALID_WEB_ASSETS\n',
-    'partial line',
-    'OPENGO_READY http://127.0.0.1:17478/\n',
+    'Startup failed\nOPENGO_READY http://127.0.0.1:17477/\n' + exited(5),
+    'OPENGO_PORTS_BUSY 17471 17480\n' + exited(1),
+    'OPENGO_PORTS_BUSY 65535 65535\r\n' + exited(1),
+    'OPENGO_PORTS_BUSY 0 1\nOPENGO_PORTS_BUSY 90 89\nOPENGO_PORTS_BUSY 65535 65536\nOPENGO_PORTS_BUSY 1 9!\n' + exited(1),
+    'OPENGO_MODULE_NOT_FOUND\n' + exited(1),
+    'OPENGO_INVALID_SERVER_MODULE\n' + exited(1),
+    'OPENGO_INVALID_SERVER_DEPENDENCY\n' + exited(1),
+    'OPENGO_INVALID_WEB_ASSETS\n' + exited(1),
+    'partial line\nLocal server startup timed out.\n',
+    'OPENGO_READY http://127.0.0.1:17478/\n' + exited(7),
     'OPENGO_READY http://127.0.0.1:17478/\n' + ('x'.repeat(4095) + '\n').repeat(64) + 'Clean shutdown\n',
   ]);
 });

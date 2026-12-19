@@ -51,6 +51,15 @@ static void expectStartupFailure(LPCWSTR mode, LPCWSTR reason) {
     expectRetry(reason);
 }
 
+static int closeLauncher(void) {
+    handleMessage(mainWindow, WM_CLOSE, 0, 0);
+    assert(!server && !IsWindow(mainWindow));
+    MSG message;
+    assert(PeekMessageW(&message, NULL, WM_QUIT, WM_QUIT, PM_REMOVE));
+    assert(message.message == WM_QUIT);
+    return (int)message.wParam;
+}
+
 int wmain(void) {
     testing = TRUE;
     mainWindow = CreateWindowW(L"STATIC", L"test", WS_POPUP, 0, 0, 320, 90,
@@ -59,6 +68,13 @@ int wmain(void) {
     statusLine = control(L"EDIT", L"", ES_READONLY, 0, 0, 300, 0);
     openButton = control(L"BUTTON", L"Open in browser", 0, 0, 40, 150, OPEN);
     assert(statusLine && openButton);
+
+    WCHAR shutdownMode[32];
+    if (GetEnvironmentVariableW(L"OPENGO_SHUTDOWN_FIXTURE", shutdownMode, ARRAYSIZE(shutdownMode))) {
+        startAttempt(shutdownMode);
+        expectReady();
+        return closeLauncher();
+    }
 
     serverLine("OPENGO_READY http://127.0.0.1:17471/", FALSE);
     serverLine("OPENGO_READY http://127.0.0.1:+123/", TRUE);
@@ -106,8 +122,7 @@ int wmain(void) {
     HANDLE exiting;
     assert(DuplicateHandle(GetCurrentProcess(), server, GetCurrentProcess(), &exiting,
                            0, FALSE, DUPLICATE_SAME_ACCESS));
-    handleMessage(mainWindow, WM_CLOSE, 0, 0);
-    assert(!server && !IsWindow(mainWindow));
+    assert(closeLauncher() == 0);
     assert(WaitForSingleObject(exiting, 5000) == WAIT_OBJECT_0);
     DWORD exitCode;
     assert(GetExitCodeProcess(exiting, &exitCode) && exitCode == 0);

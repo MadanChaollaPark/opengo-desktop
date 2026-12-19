@@ -191,9 +191,13 @@ static DWORD readOutput(BOOL acceptReady) {
     return total;
 }
 
-static void stopServer(void) {
-    if (!server) return;
+enum StopReason { USER_QUIT, SERVER_EXITED, STARTUP_TIMEOUT };
+
+static BOOL stopServer(enum StopReason reason) {
+    if (!server) return TRUE;
     KillTimer(mainWindow, 1);
+    if (reason == USER_QUIT && WaitForSingleObject(server, 0) == WAIT_OBJECT_0)
+        reason = SERVER_EXITED;
     CloseHandle(lifetime);
     // A child writing its final diagnostics can block on a full stdout pipe.
     // Drain it while allowing the server's eight-second cleanup to finish.
@@ -202,27 +206,46 @@ static void stopServer(void) {
         DWORD drained = readOutput(FALSE);
         if (WaitForSingleObject(server, drained ? 0 : 10) != WAIT_TIMEOUT) break;
     }
+    // Read the result before closing the job. Killing the job can otherwise
+    // make a forced shutdown look like an orderly server exit.
+    DWORD code;
+    BOOL exited = WaitForSingleObject(server, 0) == WAIT_OBJECT_0 && GetExitCodeProcess(server, &code);
     CloseHandle(job);
     // Drain diagnostics without reopening a browser for a server that exited.
     readOutput(FALSE);
+    char diagnostic[128] = {0};
+    if (reason == STARTUP_TIMEOUT)
+        StringCchCopyA(diagnostic, ARRAYSIZE(diagnostic), "\nLocal server startup timed out.\n");
+    else if (!exited)
+        StringCchCopyA(diagnostic, ARRAYSIZE(diagnostic), "\nLocal server shutdown timed out.\n");
+    else if (reason == SERVER_EXITED)
+        StringCchPrintfA(diagnostic, ARRAYSIZE(diagnostic), "\nLocal server exited unexpectedly with code %lu.\n", code);
+    else if (code != 0)
+        StringCchPrintfA(diagnostic, ARRAYSIZE(diagnostic), "\nLocal server exited with code %lu during shutdown.\n", code);
+    if (diagnostic[0]) {
+        DWORD written;
+        WriteFile(logFile, diagnostic, (DWORD)strlen(diagnostic), &written, NULL);
+    }
     CloseHandle(server);
     CloseHandle(output);
     server = lifetime = output = job = NULL;
     address[0] = 0;
+    return reason == USER_QUIT && exited && code == 0;
 }
 
 static void monitorServer(void) {
     if (!server) return;
-    LPCWSTR reason = L"Local server stopped. Check the log.";
+    enum StopReason reason = SERVER_EXITED;
     if (WaitForSingleObject(server, 0) == WAIT_TIMEOUT) {
         readOutput(TRUE);
         if (address[0] || GetTickCount64() < deadline) return;
         TerminateJobObject(job, 1);
-        reason = L"Startup timed out. Check the log.";
+        reason = STARTUP_TIMEOUT;
     }
     // The final failure line may still be in the pipe after the process exits.
-    stopServer();
-    SetWindowTextW(statusLine, startupProblem[0] ? startupProblem : reason);
+    stopServer(reason);
+    LPCWSTR message = reason == STARTUP_TIMEOUT ? L"Startup timed out. Check the log." : L"Local server stopped. Check the log.";
+    SetWindowTextW(statusLine, startupProblem[0] ? startupProblem : message);
     SetWindowTextW(openButton, L"Retry server");
     EnableWindow(openButton, TRUE);
 }
@@ -273,13 +296,14 @@ static LRESULT CALLBACK handleMessage(HWND window, UINT msg, WPARAM w, LPARAM l)
             else if (!testing && (LOWORD(w) == FOX || LOWORD(w) == WBADUK)) chooseClient(LOWORD(w) == FOX);
             else if (LOWORD(w) == QUIT) SendMessageW(window, WM_CLOSE, 0, 0);
             return 0;
-        case WM_CLOSE:
+        case WM_CLOSE: {
             ShowWindow(window, SW_HIDE);
-            stopServer();
+            BOOL clean = stopServer(USER_QUIT);
             CloseHandle(logFile);
             DestroyWindow(window);
-            PostQuitMessage(0);
+            PostQuitMessage(clean ? 0 : 1);
             return 0;
+        }
     }
     return DefWindowProcW(window, msg, w, l);
 }
@@ -333,11 +357,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR args, int show
     ShowWindow(mainWindow, testing ? SW_SHOWMINNOACTIVE : show);
     launch();
     MSG msg;
-    while (GetMessageW(&msg, NULL, 0, 0) > 0) {
+    int result;
+    while ((result = GetMessageW(&msg, NULL, 0, 0)) > 0) {
         if (!IsDialogMessageW(mainWindow, &msg)) {
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
     }
-    return 0;
+    return result == -1 ? 1 : (int)msg.wParam;
 }
