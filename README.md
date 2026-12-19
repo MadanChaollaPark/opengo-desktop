@@ -8,7 +8,7 @@ OpenGo Desktop runs on Windows x64 and Apple Silicon Macs. It opens the local Go
 2. Open **OpenGo.exe**. Leave its window open. **Open in browser** reopens the same local server. You can also copy its address.
 3. Choose **Quit** or close the launcher window to stop OpenGo and KataGo.
 
-The first launch tests OpenCL. Tuning can take several minutes. If the test fails, OpenGo tries Eigen on the CPU. The **Log folder** button opens `%LOCALAPPDATA%\OpenGo Desktop`. This portable test build is unsigned.
+The first launch tests OpenCL. Tuning can take several minutes. Choose **Use CPU** during the test to skip tuning and keep any queued review. OpenGo also tries Eigen on the CPU if the test fails. The **Log folder** button opens `%LOCALAPPDATA%\OpenGo Desktop`. This portable test build is unsigned.
 
 If the local server times out or stops unexpectedly, choose **Retry server** in the launcher. OpenGo opens the new address when it is ready. The log keeps the earlier attempts until you quit and relaunch OpenGo.
 
@@ -27,7 +27,7 @@ Save an SGF to take your review to another browser or computer. You can save whi
 
 On first run OpenGo tests the packaged engine. The Mac build tries Metal with Core ML, then Metal alone, then the CPU. The Windows build tries OpenCL, then the CPU. Hover over the engine status to see the backend.
 
-If a previously working GPU engine stops and exhausts its restart attempts, OpenGo tests the bundled CPU engine. Keep Studio open so the review can resume from its unfinished positions. A successful switch saves the CPU profile for future launches. Use the repair control in Settings to test the GPU again. If you set a custom executable, model or configuration path, check those paths before repairing. Automatic switching applies only to the bundled configuration. The engine profiles target boards up to 19×19.
+If a previously working GPU engine stops and exhausts its restart attempts, OpenGo tests the bundled CPU engine. Keep Studio open so the review can resume from its unfinished positions. A successful switch saves the CPU profile for future launches. To test the GPU again, open **Settings**, select **Try GPU again when I apply settings** and choose **Apply settings**. If you set a custom executable, model or configuration path, check those paths before repairing. Automatic switching applies only to the bundled configuration. The engine profiles target boards up to 19×19.
 
 ## Online play and game records
 

@@ -13,8 +13,11 @@ The log keeps earlier attempts until you quit and relaunch OpenGo.
 
 No installation, administrator access, Node.js download or model download is
 needed. First launch tests OpenCL and may take several minutes to tune your
-graphics card. If that fails, OpenGo tries the bundled CPU engine. A current
-graphics driver is recommended. Online play requires an internet connection.
+graphics card. Choose Use CPU during the test to skip tuning and keep your
+queued review. If the test fails, OpenGo tries the bundled CPU automatically.
+To test the GPU again, open Settings, select Try GPU again when I apply
+settings and choose Apply settings. A current graphics driver is recommended.
+Online play requires an internet connection.
 
 Open sample.sgf and choose Review game. Under AI review you can switch between
 Quick and Standard before starting a review. Standard uses your KataGo visits
