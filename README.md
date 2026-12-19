@@ -25,7 +25,9 @@ The browser saves review progress every 12 positions, on cancellation and when l
 
 Save an SGF to take your review to another browser or computer. You can save while review is running. The file includes finished positions and up to 18 moves of each best continuation. Reopen the SGF in Studio and select **Show AI best** to see the suggested line. Older records may contain just the first move.
 
-On first run OpenGo tests the packaged engine. The Mac build tries Metal with Core ML, then Metal alone, then the CPU. The Windows build tries OpenCL, then the CPU. Hover over the engine status to see the backend. If a setup fails, check custom paths in Settings and use the repair control. The engine profiles target boards up to 19×19.
+On first run OpenGo tests the packaged engine. The Mac build tries Metal with Core ML, then Metal alone, then the CPU. The Windows build tries OpenCL, then the CPU. Hover over the engine status to see the backend.
+
+If a previously working GPU engine stops and exhausts its restart attempts, OpenGo tests the bundled CPU engine. Keep Studio open so the review can resume from its unfinished positions. A successful switch saves the CPU profile for future launches. Use the repair control in Settings to test the GPU again. If you set a custom executable, model or configuration path, check those paths before repairing. Automatic switching applies only to the bundled configuration. The engine profiles target boards up to 19×19.
 
 ## Online play and game records
 
