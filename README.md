@@ -97,6 +97,8 @@ Both builds check `vendor/opengo.bundle` in an empty Git repository before downl
 
 On Windows with LLVM-MinGW on PATH, `node --test tests/windows-retry.test.mjs` exercises launcher recovery and shutdown with a local test server. To inspect the extracted folder without launching its executables, run `node tests/verify-packages.mjs --windows-dir C:\Games\OpenGo` from the checkout with Git and Node.js 24 on PATH. This checks the executable headers, model, desktop bootstrap, pinned app files and the full Studio checksum list.
 
+Both the build and the folder check compare Node, both KataGo executables and their DLLs with `scripts/windows-runtime.sha256`. When updating those dependencies, first verify the upstream ZIP checksums and extract the runtime into a fresh folder as in `scripts/build-windows.sh`. From that runtime directory, run `(export LC_ALL=C && shasum -a 256 eigen/* node.exe opencl/*)`. Review the changes to the file list and digests before replacing the manifest.
+
 Run the following commands in PowerShell from the checkout to test an extracted package. Each run uses a fresh profile, loads Studio, checks all 17 positions in the sample game and verifies that Quit releases the server port.
 
 The first command also reviews the 200-move game at 24 and 125 requested visits. Omit `-LongGame` for a shorter run. The second command simulates a missing OpenCL executable in the test profile and checks that the bundled Eigen CPU engine completes the review.

@@ -1,4 +1,5 @@
 *.sh text eol=lf
+scripts/*.sha256 text eol=lf
 vendor/opengo.commit text eol=lf
 vendor/opengo.bundle binary
 src/desktop-server.cjs text eol=lf

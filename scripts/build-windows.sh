@@ -46,6 +46,13 @@ unzip -p "$downloads/$node.zip" "$node/LICENSE" > "$licenses/Node.js.txt"
 for backend in eigen opencl; do
     unzip -q "$downloads/katago-$backend.zip" katago.exe '*.dll' -d "$runtime/$backend"
 done
+# Compare the complete extracted runtime before compiling the launcher.
+(
+    cd "$runtime"
+    export LC_ALL=C
+    shasum -a 256 eigen/* node.exe opencl/* > "$stage/windows-runtime.sha256"
+    diff -u "$repo/scripts/windows-runtime.sha256" "$stage/windows-runtime.sha256"
+)
 unzip -p "$downloads/katago-eigen.zip" README.txt > "$licenses/KataGo-README.txt"
 (
     cd "$repo/src"

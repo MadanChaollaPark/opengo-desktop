@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { pinnedSource, regularFile as read, verifyResources } from './package-resources.mjs';
+import { pinnedSource, regularFile as read, verifyResources, verifyWindowsRuntime } from './package-resources.mjs';
 
 const [mac, artifact] = process.argv.slice(2);
 assert.ok(mac && artifact && process.argv.length === 4,
@@ -24,14 +24,12 @@ function checkPe(file, subsystem) {
 }
 
 function verifyWindows(win) {
+  verifyWindowsRuntime(join(win, 'runtime'), read(join(repo, 'scripts/windows-runtime.sha256')).toString());
   checkPe(join(win, 'OpenGo.exe'), 2);
   checkPe(join(win, 'runtime/node.exe'), 3);
   for (const backend of ['opencl', 'eigen']) {
     const dir = join(win, 'runtime', backend);
     checkPe(join(dir, 'katago.exe'), 3);
-    for (const lib of ['msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll', 'bz2.dll', 'z.dll', 'zip.dll']) {
-      assert.ok(read(join(dir, lib)).length > 0);
-    }
   }
 }
 

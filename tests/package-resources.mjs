@@ -41,6 +41,18 @@ function digest(data) {
   return createHash('sha256').update(data).digest('hex');
 }
 
+export function verifyWindowsRuntime(runtime, manifest) {
+  const pending = new Set(files(runtime));
+  for (const line of manifest.trimEnd().split(/\r?\n/)) {
+    const match = /^([a-f0-9]{64})  (node\.exe|(?:eigen|opencl)\/[\w.-]+\.(?:exe|dll))$/.exec(line);
+    assert.ok(match, 'Invalid Windows runtime entry: ' + line);
+    const [, hash, name] = match;
+    assert.ok(pending.delete(name), 'Missing or duplicate runtime file: ' + name);
+    assert.equal(digest(regularFile(join(runtime, name))), hash, 'Wrong runtime checksum: ' + name);
+  }
+  assert.equal(pending.size, 0, 'Unexpected runtime files: ' + [...pending].join(', '));
+}
+
 export function verifyApp(dir, { source, paths }) {
   const actual = join(dir, 'opengo');
   assert.deepEqual(files(actual), paths.map(file => 'app/' + file), 'Unexpected or missing OpenGo files');

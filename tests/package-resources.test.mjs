@@ -4,7 +4,7 @@ import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
-import { files, verifyApp } from './package-resources.mjs';
+import { files, verifyApp, verifyWindowsRuntime } from './package-resources.mjs';
 
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), 'OpenGo verification '));
@@ -30,6 +30,32 @@ function fixture(t) {
   const save = lines => writeFileSync(manifest, lines.join('\r\n') + '\r\n');
   return { entries, save, packaged, verify: () => verifyApp(dir, { source, paths }) };
 }
+
+test('Windows runtime checks detect changed bytes, missing DLLs and unexpected files', t => {
+  const runtime = mkdtempSync(join(tmpdir(), 'OpenGo runtime '));
+  t.after(() => rmSync(runtime, { recursive: true, force: true }));
+  const names = ['node.exe', 'eigen/katago.exe', 'opencl/msvcp140_atomic_wait.dll'];
+  const manifest = names.map(name => {
+    const file = join(runtime, name);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, name);
+    return createHash('sha256').update(name).digest('hex') + '  ' + name;
+  }).join('\n') + '\n';
+  const verify = () => verifyWindowsRuntime(runtime, manifest);
+  verify();
+  for (const name of names) {
+    const file = join(runtime, name);
+    writeFileSync(file, name + '!');
+    assert.throws(verify, /Wrong runtime checksum/);
+    rmSync(file);
+    assert.throws(verify, /Missing or duplicate runtime/);
+    writeFileSync(file, name);
+  }
+  assert.throws(() => verifyWindowsRuntime(runtime, manifest + manifest), /duplicate runtime/);
+  assert.throws(() => verifyWindowsRuntime(runtime, manifest.replace('node.exe', '../node.exe')), /Invalid Windows/);
+  writeFileSync(join(runtime, 'opencl/extra.dll'), 'unexpected');
+  assert.throws(verify, /Unexpected runtime files: opencl\/extra\.dll/);
+});
 
 test('package verification requires every Studio asset exactly once, including imported modules', t => {
   const { entries, save, verify } = fixture(t);
