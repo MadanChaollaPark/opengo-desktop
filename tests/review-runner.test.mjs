@@ -33,12 +33,14 @@ test('package reviews release their event stream and cancel only their own unfin
   const resources = mkdtempSync(join(build, 'review-runner-'));
   t.after(() => rmSync(resources, { recursive: true, force: true, maxRetries: 3 }));
   pinnedSource(root, join(resources, 'opengo'));
-  for (const mode of ['rejected', 'disconnected', 'aborted', 'engine failure', 'complete']) {
+  for (const mode of ['rejected', 'disconnected', 'aborted', 'engine failure', 'invalid visits', 'complete', 'cli']) {
     await t.test(mode, async t => {
       let stream, closed, submitted;
       const cancelled = [];
       const controller = new AbortController();
       const server = createServer(async (req, res) => {
+        if (req.url === '/api/status') return res.end('{"engine":"ready","backend":"eigen","katagoVersion":"1.18.1"}');
+        if (req.url === '/api/settings') return res.end('{"maxTime":0,"numThreads":4,"model":"private-path"}');
         if (req.url === '/api/events') {
           stream = res;
           closed = once(res, 'close');
@@ -71,7 +73,8 @@ test('package reviews release their event stream and cancel only their own unfin
             stream.write('event: status\ndata: {"engine":"starting"}\n\n');
             stream.write('event: status\ndata: {"engine":"ready"}\n\n');
             for (const turnNumber of body.analyzeTurns) {
-              const result = { id: submitted, turnNumber, rootInfo: { visits: 2, winrate: 0.5, scoreLead: 0 } };
+              const visits = mode === 'invalid visits' ? '2' : turnNumber === 0 ? 1 : turnNumber === 1 ? 4 : 2;
+              const result = { id: submitted, turnNumber, rootInfo: { visits, winrate: 0.5, scoreLead: 0 } };
               stream.write('event: analysis\ndata: ' + JSON.stringify(result) + '\n\n');
             }
           }
@@ -85,11 +88,37 @@ test('package reviews release their event stream and cancel only their own unfin
       server.listen(0, '127.0.0.1');
       await once(server, 'listening');
       const origin = 'http://127.0.0.1:' + server.address().port + '/';
+      if (mode === 'cli') {
+        const child = spawn(process.execPath, [join(import.meta.dirname, 'review-runner.mjs'), origin,
+          resources, join(import.meta.dirname, 'sample.sgf'), '2', '16'], { timeout: 10000, windowsHide: true });
+        let output = '', log = '';
+        child.stdout.on('data', chunk => { output += chunk; });
+        child.stderr.on('data', chunk => { log += chunk; });
+        assert.deepEqual(await once(child, 'close'), [0, null], log);
+        const stats = JSON.parse(output.slice(output.indexOf('{')));
+        assert.equal(stats.timeLimitSeconds, 0);
+        assert.equal(stats.numThreads, 4);
+        assert.equal(stats.meanVisits, 2.06);
+        assert.doesNotMatch(output, /private-path/);
+        return;
+      }
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(mode === 'engine failure' ? 2500 : 10000)]);
       const review = runReview(origin, resources, join(import.meta.dirname, 'sample.sgf'), 2, signal);
-      if (mode === 'complete') assert.equal((await review).positions, 17);
-      else await assert.rejects(review, mode === 'rejected' ? /Engine unavailable/ :
-        mode === 'aborted' ? /abort/i : mode === 'engine failure' ? /Engine stopped/ : /incomplete review/);
+      if (mode === 'complete') {
+        const stats = await review;
+        assert.equal(stats.positions, 17);
+        assert.equal(stats.visits, 2);
+        assert.equal(stats.min, 1);
+        assert.equal(stats.max, 4);
+        assert.equal(stats.belowRequested, 1);
+        assert.equal(stats.aboveRequested, 1);
+        assert.equal(stats.meanVisits, 2.06);
+        assert.ok(stats.positionsPerMinute > 0 && Number.isFinite(stats.positionsPerMinute));
+      } else {
+        const errors = { rejected: /Engine unavailable/, aborted: /abort/i, disconnected: /incomplete review/,
+          'engine failure': /Engine stopped/, 'invalid visits': /Invalid visit count/ };
+        await assert.rejects(review, errors[mode]);
+      }
       assert.ok(submitted);
       assert.deepEqual(cancelled, ['rejected', 'complete'].includes(mode) ? [] : [{ id: submitted }]);
       const timeout = setTimeout(() => controller.abort(), 2000);

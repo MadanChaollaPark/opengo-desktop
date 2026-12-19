@@ -14,6 +14,7 @@ function checkEngine(state) {
 }
 
 export async function runReview(origin, resources, file, visits, signal) {
+  assert.ok(Number.isSafeInteger(visits) && visits > 0, 'Expected a positive integer visit target');
   const fromApp = name => import(pathToFileURL(join(resources, 'opengo/app/web/js', name)));
   const { parseSgf } = await fromApp('sgf.mjs');
   const { Game } = await fromApp('game.mjs');
@@ -58,7 +59,8 @@ export async function runReview(origin, resources, file, visits, signal) {
           first ??= Math.round(performance.now() - start);
           assert.ok(pending.delete(result.turnNumber), 'unexpected or duplicate turn ' + result.turnNumber);
           const { visits: count, winrate, scoreLead } = result.rootInfo;
-          assert.ok(count >= 1 && winrate >= 0 && winrate <= 1 && Number.isFinite(scoreLead));
+          assert.ok(Number.isSafeInteger(count) && count >= 1, 'Invalid visit count for turn ' + result.turnNumber);
+          assert.ok(Number.isFinite(winrate) && winrate >= 0 && winrate <= 1 && Number.isFinite(scoreLead));
           counts.push(count);
           for (const key of segment.targets.get(result.turnNumber)) results.set(key, result);
         }
@@ -80,10 +82,18 @@ export async function runReview(origin, resources, file, visits, signal) {
       }
     }
   }
-  const ms = Math.round(performance.now() - start);
+  const elapsed = performance.now() - start;
+  assert.ok(counts.length, 'No positions were reviewed');
   const swings = reviewSwings(line, results, game.size.width, game.size.height);
-  return { positions: counts.length, swings: swings.length, visits, min: Math.min(...counts),
-    max: Math.max(...counts), firstMs: first, ms };
+  return {
+    positions: counts.length, swings: swings.length, visits,
+    min: Math.min(...counts), max: Math.max(...counts),
+    meanVisits: Number((counts.reduce((sum, count) => sum + count, 0) / counts.length).toFixed(2)),
+    belowRequested: counts.filter(count => count < visits).length,
+    aboveRequested: counts.filter(count => count > visits).length,
+    positionsPerMinute: Number((counts.length * 60000 / elapsed).toFixed(2)),
+    firstMs: first, ms: Math.round(elapsed),
+  };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
@@ -97,10 +107,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     checkEngine(state);
     if (state.engine !== 'ready') await delay(500, undefined, { signal });
   } while (state.engine !== 'ready');
+  const settings = await fetch(origin + 'api/settings', { signal });
+  assert.equal(settings.status, 200, 'Could not read benchmark settings');
+  const { maxTime: timeLimitSeconds, numThreads } = await settings.json();
   const stats = await runReview(origin, resources, file, Number(visits), signal);
   if (expectedMoves !== undefined) {
     assert.equal(stats.positions, Number(expectedMoves) + 1, 'Unexpected number of reviewed positions');
     assert.equal(stats.swings, Number(expectedMoves), 'Unexpected number of move evaluations');
   }
-  console.log(state.backend, state.katagoVersion, JSON.stringify(stats));
+  console.log(state.backend, state.katagoVersion, JSON.stringify({ ...stats, timeLimitSeconds, numThreads }));
 }

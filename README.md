@@ -120,7 +120,9 @@ app=/Volumes/OpenGo/OpenGo.app
 "$app/Contents/Helpers/node" tests/verify-runtime.mjs "$app" --isolate-homebrew --force-fallback
 ```
 
-To benchmark a running build, pass its local URL with trailing slash, resources directory, SGF and visit count. The timer excludes startup. The runner checks that every requested turn produces one final result and reports visits, elapsed time and time to first result.
+To benchmark a running build, pass its local URL with trailing slash, resources directory, SGF and visit count. The timer excludes startup. The runner checks that every requested turn produces one final result. It reports positions per minute, elapsed time and time to first result.
+
+The `visits` field records the requested target. Check `min`, `meanVisits`, `max`, `belowRequested` and `aboveRequested` for actual search depth. A time limit can shorten a search, and multiple threads can finish above the target. The command also records `timeLimitSeconds` (zero means unlimited) and `numThreads` from Settings for comparison between builds.
 
 ```sh
 "$app/Contents/Helpers/node" tests/review-runner.mjs http://127.0.0.1:17471/ "$app/Contents/Resources" tests/long.sgf 125
