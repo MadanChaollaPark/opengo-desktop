@@ -41,6 +41,39 @@ function digest(data) {
   return createHash('sha256').update(data).digest('hex');
 }
 
+export function verifyWindowsExecutable(file, subsystem) {
+  const binary = regularFile(file);
+  assert.ok(binary.length >= 64, file + ' has a truncated DOS header');
+  assert.equal(binary.subarray(0, 2).toString(), 'MZ', file + ' DOS signature');
+  const pe = binary.readUInt32LE(60);
+  const optional = pe + 24;
+  assert.ok(optional <= binary.length, file + ' has a truncated PE header');
+  assert.equal(binary.readUInt32LE(pe), 0x4550, file + ' PE signature');
+  assert.equal(binary.readUInt16LE(pe + 4), 0x8664, file + ' must be x64');
+  const count = binary.readUInt16LE(pe + 6);
+  const size = binary.readUInt16LE(pe + 20);
+  const sections = optional + size;
+  assert.ok(size >= 112 && sections <= binary.length, file + ' has a truncated optional header');
+  assert.equal(binary.readUInt16LE(optional), 0x20b, file + ' must be PE32+');
+  assert.equal(binary.readUInt16LE(optional + 68), subsystem, file + ' subsystem');
+  const headers = binary.readUInt32LE(optional + 60);
+  const entry = binary.readUInt32LE(optional + 16);
+  assert.ok(sections + count * 40 <= headers && headers <= binary.length, file + ' has a truncated section table');
+  let hasEntry = false;
+  for (let i = 0; i < count; i++) {
+    const at = sections + i * 40;
+    const length = binary.readUInt32LE(at + 16);
+    if (!length) continue; // Uninitialized data occupies memory only.
+    const offset = binary.readUInt32LE(at + 20);
+    assert.ok(offset >= headers && offset + length <= binary.length, file + ' has a truncated section ' + (i + 1));
+    const relativeEntry = entry - binary.readUInt32LE(at + 12);
+    const executable = binary.readUInt32LE(at + 36) & 0x20000000;
+    const mapped = binary.readUInt32LE(at + 8);
+    if (executable && relativeEntry >= 0 && relativeEntry < Math.min(length, mapped)) hasEntry = true;
+  }
+  assert.ok(hasEntry, file + ' entry point must be in executable file data');
+}
+
 export function verifyWindowsRuntime(runtime, manifest) {
   const pending = new Set(files(runtime));
   for (const line of manifest.trimEnd().split(/\r?\n/)) {

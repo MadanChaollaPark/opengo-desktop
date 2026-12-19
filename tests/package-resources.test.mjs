@@ -4,7 +4,7 @@ import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
-import { files, verifyApp, verifySupportFiles, verifyWindowsRuntime } from './package-resources.mjs';
+import { files, verifyApp, verifySupportFiles, verifyWindowsExecutable, verifyWindowsRuntime } from './package-resources.mjs';
 
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), 'OpenGo verification '));
@@ -94,6 +94,47 @@ test('package checks require the right sample, instructions and platform-specifi
     }
     verify();
   }
+});
+
+test('a launcher must contain its declared sections and a backed executable entry point', t => {
+  const root = mkdtempSync(join(tmpdir(), 'OpenGo launcher '));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const file = join(root, 'OpenGo.exe');
+  const image = Buffer.alloc(1024);
+  const pe = 80;
+  const optional = pe + 24;
+  const section = optional + 240;
+  image.write('MZ');
+  image.writeUInt32LE(pe, 60);
+  image.writeUInt32LE(0x4550, pe);
+  image.writeUInt16LE(0x8664, pe + 4);
+  image.writeUInt16LE(1, pe + 6);
+  image.writeUInt16LE(240, pe + 20);
+  image.writeUInt16LE(0x20b, optional);
+  image.writeUInt32LE(4096, optional + 16);
+  image.writeUInt32LE(512, optional + 60);
+  image.writeUInt16LE(2, optional + 68);
+  image.writeUInt32LE(512, section + 8);
+  image.writeUInt32LE(4096, section + 12);
+  image.writeUInt32LE(512, section + 16);
+  image.writeUInt32LE(512, section + 20);
+  image.writeUInt32LE(0x60000020, section + 36);
+  const check = (size = image.length) => {
+    writeFileSync(file, image.subarray(0, size));
+    verifyWindowsExecutable(file, 2);
+  };
+  check();
+  for (const size of [0, pe, section, 512, image.length - 1]) {
+    assert.throws(() => check(size), /OpenGo.exe.*truncated/);
+  }
+  image.writeUInt32LE(0x40000040, section + 36);
+  assert.throws(() => check(), /entry point/);
+  image.writeUInt32LE(0x60000020, section + 36);
+  image.writeUInt32LE(4608, optional + 16);
+  assert.throws(() => check(), /entry point/);
+  image.writeUInt32LE(4352, optional + 16);
+  image.writeUInt32LE(256, section + 8);
+  assert.throws(() => check(), /entry point/);
 });
 
 test('Windows runtime checks detect changed bytes, missing DLLs and unexpected files', t => {

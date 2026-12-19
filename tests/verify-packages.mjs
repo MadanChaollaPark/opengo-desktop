@@ -4,7 +4,8 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { pinnedSource, regularFile as read, verifyResources, verifySupportFiles, verifyWindowsRuntime } from './package-resources.mjs';
+import { pinnedSource, regularFile as read, verifyResources, verifySupportFiles,
+  verifyWindowsExecutable, verifyWindowsRuntime } from './package-resources.mjs';
 import { unpackWindows } from './package-archive.mjs';
 
 const [target, artifact] = process.argv.slice(2);
@@ -16,23 +17,13 @@ assert.ok(target && artifact && process.argv.length === 4 && (windowsOnly || mac
 const tmp = mkdtempSync(join(tmpdir(), 'OpenGo verify '));
 const repo = resolve(import.meta.dirname, '..');
 
-function checkPe(file, subsystem) {
-  const binary = read(file);
-  assert.equal(binary.subarray(0, 2).toString(), 'MZ');
-  const pe = binary.readUInt32LE(60);
-  assert.equal(binary.readUInt32LE(pe), 0x4550);
-  assert.equal(binary.readUInt16LE(pe + 4), 0x8664, file + ' must be x64');
-  assert.equal(binary.readUInt16LE(pe + 24), 0x20b, file + ' must be PE32+');
-  assert.equal(binary.readUInt16LE(pe + 24 + 68), subsystem, file + ' subsystem');
-}
-
 function verifyWindows(win) {
   verifyWindowsRuntime(join(win, 'runtime'), read(join(repo, 'scripts/windows-runtime.sha256')).toString());
-  checkPe(join(win, 'OpenGo.exe'), 2);
-  checkPe(join(win, 'runtime/node.exe'), 3);
+  verifyWindowsExecutable(join(win, 'OpenGo.exe'), 2);
+  verifyWindowsExecutable(join(win, 'runtime/node.exe'), 3);
   for (const backend of ['opencl', 'eigen']) {
     const dir = join(win, 'runtime', backend);
-    checkPe(join(dir, 'katago.exe'), 3);
+    verifyWindowsExecutable(join(dir, 'katago.exe'), 3);
   }
 }
 
