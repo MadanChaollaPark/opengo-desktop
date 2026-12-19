@@ -49,6 +49,14 @@ test('package checks require the right sample, instructions and platform-specifi
       put(join(root, copy), original + '\n');
     }
     if (!windows) put(join(resources, 'OpenGo.icns'), 'icon');
+    if (windows) {
+      put(join(root, 'OpenGo.exe'), 'launcher');
+      mkdirSync(join(root, 'runtime'));
+      mkdirSync(join(resources, 'opengo'), { recursive: true });
+      for (const name of ['desktop-server.cjs', 'model.bin.gz', 'upstream.commit', 'web.sha256']) {
+        put(join(resources, name), name);
+      }
+    }
     const licenses = join(resources, 'Licenses');
     for (const file of ['Network-License.txt', 'ThirdParty.txt']) {
       put(join(repo, 'src', file), file);
@@ -60,6 +68,15 @@ test('package checks require the right sample, instructions and platform-specifi
       'Node.js', 'SHA2', 'TCLAP', ...extra]) put(join(licenses, name + '.txt'), name);
     const verify = () => verifySupportFiles(repo, root, platform);
     verify();
+    if (windows) {
+      for (const name of ['previous-build.txt', 'resources/unused.tmp', 'resources/Licenses/old-notice.txt']) {
+        const path = join(root, name);
+        put(path, 'stale');
+        assert.throws(verify, /Unexpected/, name);
+        rmSync(path);
+      }
+      verify();
+    }
     const notice = join(licenses, extra[0] + '.txt');
     put(notice, '  \n');
     assert.throws(verify, /Empty bundled notice/);

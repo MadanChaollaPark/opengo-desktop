@@ -82,6 +82,15 @@ function sameText(packaged, original) {
   assert.ok(text(packaged) === text(original), 'Outdated or changed package file: ' + packaged);
 }
 
+function checkDirectory(dir, names) {
+  assert.ok(lstatSync(dir).isDirectory(), 'Expected a package directory: ' + dir);
+  const expected = new Set(names);
+  for (const file of readdirSync(dir)) {
+    assert.ok(expected.delete(file), 'Unexpected package entry: ' + join(dir, file));
+  }
+  assert.equal(expected.size, 0, 'Missing from ' + dir + ': ' + [...expected].join(', '));
+}
+
 export function verifySupportFiles(repo, root, platform) {
   const windows = platform === 'windows';
   assert.ok(windows || platform === 'mac');
@@ -99,10 +108,18 @@ export function verifySupportFiles(repo, root, platform) {
   }
   const specific = windows ? ['CLBlast', 'KataGo-README']
     : ['Abseil', 'Protobuf', 'UTF8-Range', 'KataGoCoreML', 'KataGoCoreML-Notice'];
-  for (const name of ['Eigen-BSD', 'Eigen-MPL2', 'Filesystem', 'Half', 'JSON', 'KataGo',
-    'Node.js', 'SHA2', 'TCLAP', ...specific]) {
+  const notices = ['Eigen-BSD', 'Eigen-MPL2', 'Filesystem', 'Half', 'JSON', 'KataGo',
+    'Node.js', 'SHA2', 'TCLAP', ...specific];
+  for (const name of notices) {
     const file = join(licenses, name + '.txt');
     assert.ok(regularFile(file).toString().trim(), 'Empty bundled notice: ' + file);
+  }
+  if (windows) {
+    // The runtime manifest and pinned source already cover the two nested
+    // trees. Reject leftovers in the rest of the portable release as well.
+    checkDirectory(root, ['OpenGo.exe', 'README.txt', 'sample.sgf', 'runtime', 'resources']);
+    checkDirectory(resources, ['desktop-server.cjs', 'Licenses', 'model.bin.gz', 'opengo', 'upstream.commit', 'web.sha256']);
+    checkDirectory(licenses, ['Network-License.txt', 'ThirdParty.txt', ...notices.map(name => name + '.txt')]);
   }
 }
 
