@@ -57,13 +57,20 @@ export async function runReview(origin, resources, file, visits, signal) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const [, , origin, resources, file, visits = '125'] = process.argv;
+  const [, , origin, resources, file, visits = '125', expectedMoves] = process.argv;
   const signal = AbortSignal.timeout(45 * 60 * 1000);
   let state;
   do {
-    state = await fetch(origin + 'api/status', { signal }).then(r => r.json());
+    const response = await fetch(origin + 'api/status', { signal });
+    assert.equal(response.status, 200, 'Could not read engine status');
+    state = await response.json();
     assert.notEqual(state.engine, 'error', state.message);
     if (state.engine !== 'ready') await delay(500, undefined, { signal });
   } while (state.engine !== 'ready');
-  console.log(state.backend, state.katagoVersion, JSON.stringify(await runReview(origin, resources, file, Number(visits), signal)));
+  const stats = await runReview(origin, resources, file, Number(visits), signal);
+  if (expectedMoves !== undefined) {
+    assert.equal(stats.positions, Number(expectedMoves) + 1, 'Unexpected number of reviewed positions');
+    assert.equal(stats.swings, Number(expectedMoves), 'Unexpected number of move evaluations');
+  }
+  console.log(state.backend, state.katagoVersion, JSON.stringify(stats));
 }

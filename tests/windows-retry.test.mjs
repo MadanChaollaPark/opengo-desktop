@@ -27,6 +27,13 @@ test('Windows launcher retries failed servers, reports failed shutdown and drain
   copyFileSync(process.execPath, join(dir, 'runtime/node.exe'));
   writeFileSync(join(dir, 'resources/desktop-server.cjs'), [
     "const { writeSync } = require('node:fs');",
+    "const { join } = require('node:path');",
+    "const assert = require('node:assert/strict');",
+    "const primary = process.env.OPENGO_FIXTURE === 'bad-close'",
+    "  ? join(process.env.OPENGO_TEST_STATE_DIR, 'missing-primary.exe')",
+    "  : join(__dirname, '../runtime/opencl/katago.exe');",
+    "assert.equal(process.env.OPENGO_KATAGO_EXECUTABLE, primary);",
+    "assert.equal(process.env.OPENGO_KATAGO_FALLBACK, join(__dirname, '../runtime/eigen/katago.exe'));",
     "const problems = {",
     "  busy: 'OPENGO_PORTS_BUSY 17471 17480\\n',",
     "  last: 'OPENGO_PORTS_BUSY 65535 65535\\r\\n',",
@@ -58,7 +65,8 @@ test('Windows launcher retries failed servers, reports failed shutdown and drain
   ]) {
     const profile = join(dir, mode);
     const failed = spawnSync(executable, [], {
-      env: { ...process.env, OPENGO_TEST_STATE_DIR: profile, OPENGO_SHUTDOWN_FIXTURE: mode },
+      env: { ...process.env, OPENGO_TEST_STATE_DIR: profile, OPENGO_SHUTDOWN_FIXTURE: mode,
+        OPENGO_TEST_FORCE_FALLBACK: mode === 'bad-close' ? '1' : '0' },
       cwd: dir, windowsHide: true, timeout: 30000, encoding: 'utf8',
     });
     if (failed.error) throw failed.error;
@@ -67,7 +75,7 @@ test('Windows launcher retries failed servers, reports failed shutdown and drain
   }
   const state = join(dir, 'test profile');
   const result = spawnSync(executable, [], {
-    env: { ...process.env, OPENGO_TEST_STATE_DIR: state }, cwd: dir,
+    env: { ...process.env, OPENGO_TEST_STATE_DIR: state, OPENGO_TEST_FORCE_FALLBACK: '0' }, cwd: dir,
     windowsHide: true, timeout: 60000, encoding: 'utf8',
   });
   if (result.error) throw result.error;

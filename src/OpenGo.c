@@ -64,7 +64,13 @@ static void launch(void) {
     if (!CreateDirectoryW(stateDir, NULL) && GetLastError() != ERROR_ALREADY_EXISTS)
         fatal(L"Could not create the OpenGo data folder.");
     if (!SetEnvironmentVariableW(L"OPENGO_STATE_DIR", stateDir)) fatal(L"Could not set the data folder.");
-    setPath(L"OPENGO_KATAGO_EXECUTABLE", folder, L"runtime\\opencl\\katago.exe");
+    // Verify CPU recovery from an unavailable primary without modifying the installation.
+    WCHAR fallback[2];
+    BOOL forceFallback = testing &&
+        GetEnvironmentVariableW(L"OPENGO_TEST_FORCE_FALLBACK", fallback, ARRAYSIZE(fallback)) == 1 &&
+        fallback[0] == L'1';
+    if (forceFallback) setPath(L"OPENGO_KATAGO_EXECUTABLE", stateDir, L"missing-primary.exe");
+    else setPath(L"OPENGO_KATAGO_EXECUTABLE", folder, L"runtime\\opencl\\katago.exe");
     setPath(L"OPENGO_KATAGO_FALLBACK", folder, L"runtime\\eigen\\katago.exe");
     setPath(L"OPENGO_KATAGO_MODEL", folder, L"resources\\model.bin.gz");
     SetEnvironmentVariableW(L"NODE_OPTIONS", NULL);

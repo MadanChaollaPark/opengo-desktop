@@ -93,10 +93,13 @@ The full OpenGo Git history in `vendor/opengo.bundle` contains the exact server 
 - Run `./scripts/build-dmg.sh` on Apple Silicon with Xcode, CMake and Ninja. It builds both engines and links the Metal backend against static Protobuf and Abseil libraries. Check `.build/metal-build.log` for build diagnostics.
 - Run `node --test tests/*.test.mjs` on the Mac build host for launcher and packaging tests.
 
-On Windows with LLVM-MinGW on PATH, `node --test tests/windows-retry.test.mjs` exercises launcher recovery with a local test server. To test the extracted package, run this in PowerShell from the checkout. The test starts a minimized launcher with a fresh profile, checks real analysis and closes the launcher. Omit `-LongGame` to run only the 16-move smoke test.
+On Windows with LLVM-MinGW on PATH, `node --test tests/windows-retry.test.mjs` exercises launcher recovery and shutdown with a local test server. Run the following commands in PowerShell from the checkout to check an extracted package. Each run uses a fresh profile, loads Studio, checks all 17 positions in the sample game and verifies that Quit releases the server port.
+
+The first command also reviews the 200-move game at 24 and 125 requested visits. Omit `-LongGame` for a shorter run. The second command simulates a missing OpenCL executable in the test profile and checks that the bundled Eigen CPU engine completes the review.
 
 ```powershell
 .\tests\verify-windows.ps1 -App C:\Games\OpenGo -LongGame
+.\tests\verify-windows.ps1 -App C:\Games\OpenGo -ForceFallback
 ```
 
 On Mac, test a mounted DMG without Homebrew access. The second command simulates an unavailable primary engine.
