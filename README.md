@@ -91,6 +91,8 @@ Both launchers use loopback port 17471 and try up to 17480 when the preferred po
 
 Both builds check `vendor/opengo.bundle` in an empty Git repository before downloading dependencies. The bundle must contain the full history of `main`, and its tip must match the single commit ID in `vendor/opengo.commit`. Update both files together. The builds archive the pinned server and web files with Git line-ending conversion disabled and verify the SHA-256 digests of downloaded dependencies. Outputs and their checksums are under `dist/`.
 
+The scripts reuse verified downloads in `.build/downloads/`. Each run extracts sources into its own temporary directory and builds native dependencies there. This prevents a previous build or a simultaneous Windows and Mac build from changing the inputs. Allow time for a full native rebuild on macOS. Existing build logs remain under `.build/`.
+
 - Run `./scripts/build-windows.sh` on macOS with Git, curl, shasum, tar, unzip and zip. It fetches a pinned LLVM-MinGW compiler for the native x64 launcher. On Linux, supply LLVM-MinGW on PATH.
 - Run `./scripts/build-dmg.sh` on Apple Silicon with Xcode, CMake and Ninja. It builds both engines and links the Metal backend against static Protobuf and Abseil libraries. Check `.build/metal-build.log` for build diagnostics.
 - Run `node --test tests/*.test.mjs` on the Mac build host for launcher and packaging tests.

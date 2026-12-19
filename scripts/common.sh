@@ -15,18 +15,18 @@ verified_archive() {
     printf '%s  %s\n' "$checksum" "$destination" | shasum -a 256 -c -
 }
 
+prepare_sources() {
+    # Cache verified downloads only. A stamp on a mutable source tree cannot
+    # detect removed headers or changes left by an earlier configure step.
+    sources="$stage/sources"
+    native="$stage/native"
+    mkdir "$sources" "$native"
+}
+
 extract_source() {
     local name="$1" dest="$sources/$2"
-    local checksum
-    checksum="$(shasum -a 256 "$downloads/$name" | awk '{print $1}')"
-    if [[ ! -f "$dest/.archive-sha" ]] || [[ "$(cat "$dest/.archive-sha")" != "$checksum" ]]; then
-        local unpack="$stage/$2"
-        mkdir -p "$unpack"
-        tar -xf "$downloads/$name" --strip-components=1 -C "$unpack"
-        printf '%s\n' "$checksum" > "$unpack/.archive-sha"
-        rm -rf "$dest"
-        mv "$unpack" "$dest"
-    fi
+    mkdir "$dest" || return
+    tar -xf "$downloads/$name" --strip-components=1 -C "$dest"
 }
 
 prepare_opengo() {

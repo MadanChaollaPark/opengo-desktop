@@ -10,7 +10,6 @@ set -euo pipefail
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 build="$repo/.build"
 downloads="$build/downloads"
-sources="$build/sources"
 dist="$repo/dist"
 deployment=14.0
 node_version=v24.24.0
@@ -24,10 +23,11 @@ node_folder="node-$node_version-darwin-arm64"
     exit 1
 }
 command -v cmake >/dev/null
-mkdir -p "$downloads" "$sources" "$dist"
+mkdir -p "$downloads" "$dist"
 stage="$(mktemp -d "$build/stage.XXXXXXXX")"
 trap 'rm -rf "$stage"' EXIT
 prepare_opengo
+prepare_sources
 
 verified_archive "$node_folder.tar.gz" "https://nodejs.org/dist/$node_version/$node_folder.tar.gz" \
     a729e07b7a04780eaf657544ab0a6d6c25a64a06f835cbc4caf50d9fe4126e14
@@ -39,14 +39,14 @@ verified_archive "$eigen_archive" "https://gitlab.com/libeigen/eigen/-/archive/3
 extract_source "$katago_archive" katago
 extract_source "$eigen_archive" eigen
 
-cmake -S "$sources/katago/cpp" -B "$build/katago" \
+cmake -S "$sources/katago/cpp" -B "$native/katago" \
     -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 \
     -DCMAKE_OSX_DEPLOYMENT_TARGET="$deployment" -DCMAKE_CXX_FLAGS=-DEIGEN_MPL2_ONLY \
     -DUSE_BACKEND=EIGEN -DUSE_TCMALLOC=OFF -DBUILD_DISTRIBUTED=OFF -DNO_GIT_REVISION=ON \
     -DEIGEN3_INCLUDE_DIRS="$sources/eigen" \
     -DLIBZIP_LIBRARY:FILEPATH= -DLIBZIP_INCLUDE_DIR_ZIP:PATH= -DLIBZIP_INCLUDE_DIR_ZIPCONF:PATH= \
     > "$build/katago-configure.log" 2>&1 || { tail -70 "$build/katago-configure.log" >&2; exit 1; }
-cmake --build "$build/katago" --parallel "${BUILD_JOBS:-7}" \
+cmake --build "$native/katago" --parallel "${BUILD_JOBS:-7}" \
     > "$build/katago-build.log" 2>&1 || { tail -70 "$build/katago-build.log" >&2; exit 1; }
 
 source "$repo/scripts/build-metal.sh"
@@ -65,8 +65,8 @@ bundle_resources "$sources/katago"
 
 tar -xzf "$downloads/$node_folder.tar.gz" -C "$stage" "$node_folder/bin/node" "$node_folder/LICENSE"
 install -m 755 "$stage/$node_folder/bin/node" "$helpers/node"
-install -m 755 "$build/katago/katago" "$helpers/katago-cpu"
-install -m 755 "$build/metal/katago" "$helpers/katago"
+install -m 755 "$native/katago/katago" "$helpers/katago-cpu"
+install -m 755 "$native/metal/katago" "$helpers/katago"
 xcrun strip -x "$helpers/katago-cpu"
 xcrun strip -x "$helpers/katago"
 cp "$stage/$node_folder/LICENSE" "$licenses/Node.js.txt"

@@ -5,12 +5,12 @@ repo="$(cd "$(dirname "$0")/.." && pwd)"
 source "$repo/scripts/common.sh"
 build="$repo/.build"
 downloads="$build/downloads"
-sources="$build/sources"
 dist="$repo/dist"
-mkdir -p "$downloads" "$sources" "$dist"
+mkdir -p "$downloads" "$dist"
 stage="$(mktemp -d "$build/windows.XXXXXXXX")"
 trap 'rm -rf "$stage"' EXIT
 prepare_opengo
+prepare_sources
 version="$(sed -n 's/.*CFBundleShortVersionString.*<string>\([^<]*\).*/\1/p' "$repo/src/Info.plist")"
 [[ -n "$version" ]]
 node=node-v24.24.0-win-x64
