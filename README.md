@@ -89,7 +89,7 @@ Both launchers use loopback port 17471 and try up to 17480 when the preferred po
 
 ## Rebuild and test
 
-The full OpenGo Git history in `vendor/opengo.bundle` contains the exact server and web revision pinned in `vendor/opengo.commit`. The build scripts archive that revision. Both builds verify SHA-256 digests of downloaded dependencies. Outputs and their checksums are under `dist/`.
+Both builds check `vendor/opengo.bundle` in an empty Git repository before downloading dependencies. The bundle must contain the full history of `main`, and its tip must match the single commit ID in `vendor/opengo.commit`. Update both files together. The builds archive the pinned server and web files with Git line-ending conversion disabled and verify the SHA-256 digests of downloaded dependencies. Outputs and their checksums are under `dist/`.
 
 - Run `./scripts/build-windows.sh` on macOS with Git, curl, shasum, tar, unzip and zip. It fetches a pinned LLVM-MinGW compiler for the native x64 launcher. On Linux, supply LLVM-MinGW on PATH.
 - Run `./scripts/build-dmg.sh` on Apple Silicon with Xcode, CMake and Ninja. It builds both engines and links the Metal backend against static Protobuf and Abseil libraries. Check `.build/metal-build.log` for build diagnostics.

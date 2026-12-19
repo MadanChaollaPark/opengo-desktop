@@ -18,7 +18,6 @@ katago_commit=fd0723fdbc0e9d82cf269c9630af8c27c57c07c4
 katago_archive=katago-v1.18.2.tar.gz
 eigen_archive=eigen-3.4.0.tar.gz
 node_folder="node-$node_version-darwin-arm64"
-read -r opengo_commit < "$repo/vendor/opengo.commit"
 
 [[ "$(uname -s)/$(uname -m)" == Darwin/arm64 ]] || {
     echo "Build on an Apple Silicon Mac with Xcode and CMake." >&2
@@ -28,6 +27,7 @@ command -v cmake >/dev/null
 mkdir -p "$downloads" "$sources" "$dist"
 stage="$(mktemp -d "$build/stage.XXXXXXXX")"
 trap 'rm -rf "$stage"' EXIT
+prepare_opengo
 
 verified_archive "$node_folder.tar.gz" "https://nodejs.org/dist/$node_version/$node_folder.tar.gz" \
     a729e07b7a04780eaf657544ab0a6d6c25a64a06f835cbc4caf50d9fe4126e14

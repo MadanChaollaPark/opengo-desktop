@@ -29,6 +29,32 @@ extract_source() {
     fi
 }
 
+prepare_opengo() {
+    local source="$stage/source.git" bundle="$repo/vendor/opengo.bundle" head
+    opengo_commit="$(<"$repo/vendor/opengo.commit")"
+    opengo_commit="${opengo_commit%$'\r'}"
+    if [[ ! "$opengo_commit" =~ ^[0-9a-f]{40}$ ]]; then
+        echo "Expected a single full commit ID in vendor/opengo.commit." >&2
+        return 1
+    fi
+
+    # Check in an empty repository so the build cannot depend on local history.
+    git init --bare --quiet "$source" || return
+    git -C "$source" bundle verify "$bundle" >/dev/null || return
+    git -C "$source" -c fetch.fsckObjects=true fetch --quiet --no-tags "$bundle" \
+        'refs/heads/main:refs/heads/main' || return
+    head="$(git -C "$source" rev-parse --verify 'refs/heads/main^{commit}')" || return
+    if [[ "$head" != "$opengo_commit" ]]; then
+        printf 'OpenGo bundle main is %s, but vendor/opengo.commit pins %s.\n' "$head" "$opengo_commit" >&2
+        return 1
+    fi
+}
+
+extract_opengo() {
+    printf '%s\n' "$opengo_commit" > "$resources/upstream.commit"
+    git -C "$stage/source.git" -c core.autocrlf=false archive "$opengo_commit" app/server app/web | tar -xf - -C "$resources/opengo"
+}
+
 bundle_resources() {
     local katago_source="$1" model=kata1-b18c384nbt-s9996604416-d4316597426.bin.gz
     local external="$katago_source/cpp/external"
@@ -37,11 +63,7 @@ bundle_resources() {
     cp "$downloads/$model" "$resources/model.bin.gz"
     cp "$repo/src/Network-License.txt" "$licenses/"
     cp "$repo/src/desktop-server.cjs" "$resources/"
-    cp "$repo/vendor/opengo.commit" "$resources/upstream.commit"
-    git init --bare --quiet "$stage/source.git"
-    git -C "$stage/source.git" fetch --quiet "$repo/vendor/opengo.bundle" 'refs/heads/*:refs/heads/*'
-    [[ "$(git -C "$stage/source.git" rev-parse "$opengo_commit^{commit}")" == "$opengo_commit" ]]
-    git -C "$stage/source.git" archive "$opengo_commit" app/server app/web | tar -xf - -C "$resources/opengo"
+    extract_opengo
     # The browser needs every imported module. Write the entry page last
     # so an interrupted manifest cannot look like a complete extraction.
     (cd "$resources/opengo/app/web" && shasum -a 256 css/*.css js/*.mjs index.html) > "$resources/web.sha256"

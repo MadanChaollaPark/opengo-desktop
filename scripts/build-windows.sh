@@ -10,7 +10,7 @@ dist="$repo/dist"
 mkdir -p "$downloads" "$sources" "$dist"
 stage="$(mktemp -d "$build/windows.XXXXXXXX")"
 trap 'rm -rf "$stage"' EXIT
-read -r opengo_commit < "$repo/vendor/opengo.commit"
+prepare_opengo
 version="$(sed -n 's/.*CFBundleShortVersionString.*<string>\([^<]*\).*/\1/p' "$repo/src/Info.plist")"
 [[ -n "$version" ]]
 node=node-v24.24.0-win-x64
