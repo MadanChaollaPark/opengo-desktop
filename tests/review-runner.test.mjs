@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -34,7 +34,7 @@ test('package reviews release their event stream and cancel only their own unfin
   t.after(() => rmSync(resources, { recursive: true, force: true, maxRetries: 3 }));
   pinnedSource(root, join(resources, 'opengo'));
   for (const mode of ['rejected', 'disconnected', 'aborted', 'engine failure', 'invalid visits',
-    'missing final flag', 'no results', 'invalid last turn', 'complete', 'cli']) {
+    'missing final flag', 'no results', 'invalid last turn', 'complete', 'UTF-16', 'cli']) {
     await t.test(mode, async t => {
       let stream, closed, submitted;
       const cancelled = [];
@@ -111,8 +111,14 @@ test('package reviews release their event stream and cancel only their own unfin
         return;
       }
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(mode === 'engine failure' ? 2500 : 10000)]);
-      const review = runReview(origin, resources, join(import.meta.dirname, 'sample.sgf'), 2, signal);
-      if (mode === 'complete') {
+      const sample = join(import.meta.dirname, 'sample.sgf');
+      let file = sample;
+      if (mode === 'UTF-16') {
+        file = join(resources, '한글.sgf');
+        writeFileSync(file, '\uFEFF' + readFileSync(sample, 'utf8'), 'utf16le');
+      }
+      const review = runReview(origin, resources, file, 2, signal);
+      if (mode === 'complete' || mode === 'UTF-16') {
         const stats = await review;
         assert.equal(stats.positions, 17);
         assert.equal(stats.visits, 2);
@@ -130,7 +136,7 @@ test('package reviews release their event stream and cancel only their own unfin
         await assert.rejects(review, errors[mode]);
       }
       assert.ok(submitted);
-      assert.deepEqual(cancelled, ['rejected', 'complete'].includes(mode) ? [] : [{ id: submitted }]);
+      assert.deepEqual(cancelled, ['rejected', 'complete', 'UTF-16'].includes(mode) ? [] : [{ id: submitted }]);
       const timeout = setTimeout(() => controller.abort(), 2000);
       try { await closed; } finally { clearTimeout(timeout); }
       if (mode !== 'aborted') assert.equal(controller.signal.aborted, false, 'Event stream leaked');

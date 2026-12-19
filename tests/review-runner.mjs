@@ -16,10 +16,10 @@ function checkEngine(state) {
 export async function runReview(origin, resources, file, visits, signal) {
   assert.ok(Number.isSafeInteger(visits) && visits > 0, 'Expected a positive integer visit target');
   const fromApp = name => import(pathToFileURL(join(resources, 'opengo/app/web/js', name)));
-  const { parseSgf } = await fromApp('sgf.mjs');
+  const { parseSgfBytes } = await fromApp('sgf.mjs');
   const { Game } = await fromApp('game.mjs');
   const { analysisSegments, reviewSwings } = await fromApp('review.mjs');
-  const game = new Game(parseSgf(await readFile(file, 'utf8'))[0]);
+  const game = new Game(parseSgfBytes(await readFile(file))[0]);
   const line = game.line();
   const segments = analysisSegments(game, line);
   const results = new Map();
