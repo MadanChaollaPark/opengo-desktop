@@ -83,7 +83,12 @@ test('Windows launcher retries failed servers, reports failed shutdown and drain
   const log = readFileSync(join(state, 'server.log'), 'utf8');
   assert.ok(log.endsWith('Clean shutdown\n'), 'server did not finish writing before exit');
   const exited = code => '\nLocal server exited unexpectedly with code ' + code + '.\n';
-  assert.deepEqual(log.split('\n--- Restarting local server ---\n'), [
+  const attempts = log.split('\n--- Restarting local server ---\n');
+  assert.match(attempts[0], /desktop-server\.cjs/);
+  assert.match(attempts[1], /desktop-server\.cjs/);
+  assert.match(attempts[2], /node\.exe/);
+  assert.match(attempts[3], /node\.exe.*Windows error \d+/);
+  assert.deepEqual(attempts.slice(4), [
     'Startup failed\nOPENGO_READY http://127.0.0.1:17477/\n' + exited(5),
     'OPENGO_PORTS_BUSY 17471 17480\n' + exited(1),
     'OPENGO_PORTS_BUSY 65535 65535\r\n' + exited(1),

@@ -35,6 +35,24 @@ static void setPath(LPCWSTR key, LPCWSTR folder, LPCWSTR file) {
     if (!SetEnvironmentVariableW(key, path)) fatal(L"Could not configure the bundled engine.");
 }
 
+static void showRetry(LPCWSTR problem) {
+    SetWindowTextW(statusLine, problem);
+    SetWindowTextW(openButton, L"Retry server");
+    EnableWindow(openButton, TRUE);
+}
+
+static BOOL hasContents(LPCWSTR path) {
+    WIN32_FILE_ATTRIBUTE_DATA info;
+    return GetFileAttributesExW(path, GetFileExInfoStandard, &info) &&
+           !(info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && (info.nFileSizeHigh || info.nFileSizeLow);
+}
+
+static void launchFailed(LPCWSTR problem, const char *detail) {
+    DWORD written;
+    WriteFile(logFile, detail, (DWORD)strlen(detail), &written, NULL);
+    showRetry(problem);
+}
+
 static void launch(void) {
     lineUsed = 0;
     address[0] = 0;
@@ -48,8 +66,6 @@ static void launch(void) {
     *wcsrchr(folder, L'\\') = 0;
     join(node, folder, L"runtime\\node.exe");
     join(script, folder, L"resources\\desktop-server.cjs");
-    if (GetFileAttributesW(node) == INVALID_FILE_ATTRIBUTES || GetFileAttributesW(script) == INVALID_FILE_ATTRIBUTES)
-        fatal(L"OpenGo is missing files. Extract the entire ZIP before opening OpenGo.exe.");
     StringCchPrintfW(command, ARRAYSIZE(command), L"\"%ls\" \"%ls\"", node, script);
 
     if (testing) {
@@ -76,13 +92,7 @@ static void launch(void) {
     SetEnvironmentVariableW(L"NODE_OPTIONS", NULL);
     SetEnvironmentVariableW(L"NODE_PATH", NULL);
 
-    // Only the child pipe ends and stderr are inheritable. Close stdin to
-    // request graceful exit. The job also covers engine startup and crashes.
     SECURITY_ATTRIBUTES sa = {sizeof(sa), NULL, TRUE};
-    HANDLE input, writer;
-    if (!CreatePipe(&input, &lifetime, &sa, 0) || !CreatePipe(&output, &writer, &sa, 0) ||
-        !SetHandleInformation(lifetime, HANDLE_FLAG_INHERIT, 0) ||
-        !SetHandleInformation(output, HANDLE_FLAG_INHERIT, 0)) fatal(L"Could not create the server pipes.");
     if (!logFile) {
         join(logPath, stateDir, L"server.log");
         logFile = CreateFileW(logPath, GENERIC_WRITE, FILE_SHARE_READ, &sa, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
@@ -92,6 +102,21 @@ static void launch(void) {
         DWORD written;
         WriteFile(logFile, separator, sizeof(separator)-1, &written, NULL);
     }
+    if (!hasContents(node)) {
+        launchFailed(L"Missing Node.js. Extract the ZIP again.", "Missing or empty runtime\\node.exe.\n");
+        return;
+    }
+    if (!hasContents(script)) {
+        launchFailed(L"Missing startup script. Extract ZIP again.", "Missing or empty resources\\desktop-server.cjs.\n");
+        return;
+    }
+
+    // Only the child pipe ends and stderr are inheritable. Close stdin to
+    // request graceful exit. The job also covers engine startup and crashes.
+    HANDLE input, writer;
+    if (!CreatePipe(&input, &lifetime, &sa, 0) || !CreatePipe(&output, &writer, &sa, 0) ||
+        !SetHandleInformation(lifetime, HANDLE_FLAG_INHERIT, 0) ||
+        !SetHandleInformation(output, HANDLE_FLAG_INHERIT, 0)) fatal(L"Could not create the server pipes.");
     job = CreateJobObjectW(NULL, NULL);
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits = {0};
     limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
@@ -104,11 +129,21 @@ static void launch(void) {
     startup.hStdOutput = writer;
     startup.hStdError = logFile;
     PROCESS_INFORMATION child;
-    if (!CreateProcessW(node, command, NULL, NULL, TRUE, CREATE_NO_WINDOW | CREATE_SUSPENDED,
-                        NULL, stateDir, &startup, &child))
-        fatal(L"Could not start Node.js. Extract the complete Windows x64 package and try again.");
+    BOOL started = CreateProcessW(node, command, NULL, NULL, TRUE, CREATE_NO_WINDOW | CREATE_SUSPENDED,
+                                  NULL, stateDir, &startup, &child);
+    DWORD error = started ? 0 : GetLastError();
     CloseHandle(input);
     CloseHandle(writer);
+    if (!started) {
+        CloseHandle(lifetime);
+        CloseHandle(output);
+        CloseHandle(job);
+        lifetime = output = job = NULL;
+        char detail[128];
+        StringCchPrintfA(detail, ARRAYSIZE(detail), "Cannot start runtime\\node.exe (Windows error %lu).\n", error);
+        launchFailed(L"Cannot start Node.js. Check the log.", detail);
+        return;
+    }
     server = child.hProcess;
     if (!AssignProcessToJobObject(job, server) || ResumeThread(child.hThread) == (DWORD)-1) {
         TerminateProcess(server, 1);
@@ -251,9 +286,7 @@ static void monitorServer(void) {
     // The final failure line may still be in the pipe after the process exits.
     stopServer(reason);
     LPCWSTR message = reason == STARTUP_TIMEOUT ? L"Startup timed out. Check the log." : L"Local server stopped. Check the log.";
-    SetWindowTextW(statusLine, startupProblem[0] ? startupProblem : message);
-    SetWindowTextW(openButton, L"Retry server");
-    EnableWindow(openButton, TRUE);
+    showRetry(startupProblem[0] ? startupProblem : message);
 }
 
 // The browser never supplies a program path. The user chooses a local
@@ -362,6 +395,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR args, int show
     control(L"BUTTON", L"WBaduk...", WS_TABSTOP, 245, 130, 105, WBADUK);
     ShowWindow(mainWindow, testing ? SW_SHOWMINNOACTIVE : show);
     launch();
+    if (testing && !server) return 1;
     MSG msg;
     int result;
     while ((result = GetMessageW(&msg, NULL, 0, 0)) > 0) {

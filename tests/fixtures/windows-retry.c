@@ -60,8 +60,32 @@ static int closeLauncher(void) {
     return (int)message.wParam;
 }
 
+static void checkIncompletePackage(void) {
+    // The fixture runs in a fresh directory containing copies of both files.
+    assert(MoveFileW(L"resources\\desktop-server.cjs", L"bootstrap.saved"));
+    handleMessage(mainWindow, WM_COMMAND, OPEN, 0);
+    expectRetry(L"startup script");
+    HANDLE empty = CreateFileW(L"resources\\desktop-server.cjs", GENERIC_WRITE, 0, NULL,
+                               CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+    assert(empty != INVALID_HANDLE_VALUE);
+    CloseHandle(empty);
+    handleMessage(mainWindow, WM_COMMAND, OPEN, 0);
+    expectRetry(L"startup script");
+    assert(MoveFileExW(L"bootstrap.saved", L"resources\\desktop-server.cjs", MOVEFILE_REPLACE_EXISTING));
+
+    assert(MoveFileW(L"runtime\\node.exe", L"node.saved"));
+    handleMessage(mainWindow, WM_COMMAND, OPEN, 0);
+    expectRetry(L"Node.js");
+    // A nonempty file can still fail CreateProcess. Exercise the cleanup path.
+    assert(CopyFileW(L"resources\\desktop-server.cjs", L"runtime\\node.exe", TRUE));
+    handleMessage(mainWindow, WM_COMMAND, OPEN, 0);
+    expectRetry(L"Node.js");
+    assert(MoveFileExW(L"node.saved", L"runtime\\node.exe", MOVEFILE_REPLACE_EXISTING));
+}
+
 int wmain(void) {
     testing = TRUE;
+    SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
     mainWindow = CreateWindowW(L"STATIC", L"test", WS_POPUP, 0, 0, 320, 90,
                                NULL, NULL, GetModuleHandleW(NULL), NULL);
     assert(mainWindow);
@@ -83,6 +107,7 @@ int wmain(void) {
     serverLine("OPENGO_READY http://127.0.0.1:80/path", TRUE);
     assert(!address[0]);
 
+    checkIncompletePackage();
     startAttempt(L"fail");
     assert(WaitForSingleObject(server, 10000) == WAIT_OBJECT_0);
     expectRetry(L"stopped");

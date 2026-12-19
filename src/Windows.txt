@@ -6,7 +6,9 @@ server and KataGo. You can move the complete folder while the app is closed.
 
 If the local server times out or stops unexpectedly, choose Retry server.
 If the listed ports are busy, close the application using one of them and
-retry. For missing or invalid server files, extract the entire ZIP again.
+retry. If the startup script or Node.js is missing, restore the missing
+files from the ZIP and choose Retry server. The log names the affected file.
+To replace the entire package, quit OpenGo before extracting the ZIP again.
 The log keeps earlier attempts until you quit and relaunch OpenGo.
 
 No installation, administrator access, Node.js download or model download is
