@@ -266,7 +266,7 @@ static DWORD readOutput(BOOL acceptReady) {
     return total;
 }
 
-enum StopReason { USER_QUIT, SERVER_EXITED, STARTUP_TIMEOUT };
+enum StopReason { USER_QUIT, SERVER_EXITED, STARTUP_TIMEOUT, STARTUP_OUTPUT_CLOSED };
 
 static BOOL stopServer(enum StopReason reason) {
     if (!server) return TRUE;
@@ -293,7 +293,9 @@ static BOOL stopServer(enum StopReason reason) {
         StringCchCopyA(diagnostic, ARRAYSIZE(diagnostic), "\nLocal server startup timed out.\n");
     else if (!exited)
         StringCchCopyA(diagnostic, ARRAYSIZE(diagnostic), "\nLocal server shutdown timed out.\n");
-    else if (reason == SERVER_EXITED)
+    else if (reason == STARTUP_OUTPUT_CLOSED && code == 0)
+        StringCchCopyA(diagnostic, ARRAYSIZE(diagnostic), "\nLocal server output closed before readiness.\n");
+    else if (reason == SERVER_EXITED || reason == STARTUP_OUTPUT_CLOSED)
         StringCchPrintfA(diagnostic, ARRAYSIZE(diagnostic), "\nLocal server exited unexpectedly with code %lu.\n", code);
     else if (code != 0)
         StringCchPrintfA(diagnostic, ARRAYSIZE(diagnostic), "\nLocal server exited with code %lu during shutdown.\n", code);
@@ -313,13 +315,23 @@ static void monitorServer(void) {
     enum StopReason reason = SERVER_EXITED;
     if (serverRunning()) {
         readOutput(TRUE);
-        if (address[0] || GetTickCount64() < deadline) return;
-        TerminateJobObject(job, 1);
-        reason = STARTUP_TIMEOUT;
+        if (address[0]) return;
+        // A live process with no stdout can never announce readiness.
+        // Close stdin to give it a chance to release its resources.
+        DWORD available;
+        if (!PeekNamedPipe(output, NULL, 0, NULL, &available, NULL)) {
+            if (serverRunning()) reason = STARTUP_OUTPUT_CLOSED;
+        } else {
+            if (GetTickCount64() < deadline) return;
+            TerminateJobObject(job, 1);
+            reason = STARTUP_TIMEOUT;
+        }
     }
     // The final failure line may still be in the pipe after the process exits.
     stopServer(reason);
-    LPCWSTR message = reason == STARTUP_TIMEOUT ? L"Startup timed out. Check the log." : L"Local server stopped. Check the log.";
+    LPCWSTR message = L"Local server stopped. Check the log.";
+    if (reason == STARTUP_TIMEOUT) message = L"Startup timed out. Check the log.";
+    if (reason == STARTUP_OUTPUT_CLOSED) message = L"Startup output closed. Check the log.";
     showRetry(startupProblem[0] ? startupProblem : message);
 }
 

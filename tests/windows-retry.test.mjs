@@ -103,6 +103,8 @@ test('Windows launcher retries failed servers, reports failed shutdown and drain
     'OPENGO_INVALID_WEB_ASSETS\n' + exited(1),
     'OPENGO_LISTEN_DENIED\n' + exited(1),
     'OPENGO_LOOPBACK_UNAVAILABLE\r\n' + exited(1),
+    'Cleanup complete\n\nLocal server output closed before readiness.\n',
+    'OPENGO_PORTS_BUSY 17471 17480\nCleanup complete\n' + exited(1),
     'partial line\nLocal server startup timed out.\n',
     'OPENGO_READY http://127.0.0.1:17478/\n' + exited(7),
     'OPENGO_READY http://127.0.0.1:17478/\n' + ('x'.repeat(4095) + '\n').repeat(64) + 'Clean shutdown\n',

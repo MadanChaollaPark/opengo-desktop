@@ -51,6 +51,16 @@ static void expectStartupFailure(LPCWSTR mode, LPCWSTR reason) {
     expectRetry(reason);
 }
 
+static void expectClosedOutput(LPCWSTR mode, LPCWSTR reason) {
+    startAttempt(mode);
+    ULONGLONG until = GetTickCount64() + 5000;
+    while (server && GetTickCount64() < until) {
+        monitorServer();
+        Sleep(10);
+    }
+    expectRetry(reason);
+}
+
 static int closeLauncher(void) {
     handleMessage(mainWindow, WM_CLOSE, 0, 0);
     assert(!server && !IsWindow(mainWindow));
@@ -123,7 +133,29 @@ static void checkIncompletePackage(void) {
     assert(MoveFileExW(L"node.saved", L"runtime\\node.exe", MOVEFILE_REPLACE_EXISTING));
 }
 
-int wmain(void) {
+// Run as the child process to close the actual inherited Windows handle.
+// A runtime may duplicate stdout internally and keep the pipe open.
+static int closeOutput(void) {
+    WCHAR mode[32];
+    assert(GetEnvironmentVariableW(L"OPENGO_FIXTURE", mode, ARRAYSIZE(mode)));
+    HANDLE writer = GetStdHandle(STD_OUTPUT_HANDLE);
+    DWORD count;
+    if (!wcscmp(mode, L"broken-busy")) {
+        const char marker[] = "OPENGO_PORTS_BUSY 17471 17480\n";
+        assert(WriteFile(writer, marker, sizeof(marker) - 1, &count, NULL));
+    }
+    assert(CloseHandle(writer));
+    char byte;
+    assert(!ReadFile(GetStdHandle(STD_INPUT_HANDLE), &byte, 1, &count, NULL));
+    assert(GetLastError() == ERROR_BROKEN_PIPE);
+    const char done[] = "Cleanup complete\n";
+    assert(WriteFile(GetStdHandle(STD_ERROR_HANDLE), done, sizeof(done) - 1, &count, NULL));
+    return !wcscmp(mode, L"broken-busy") ? 1 : 0;
+}
+
+int wmain(int argc, WCHAR **argv) {
+    (void)argv;
+    if (argc > 1) return closeOutput();
     testing = TRUE;
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
     mainWindow = CreateWindowW(L"STATIC", L"test", WS_POPUP, 0, 0, 320, 90,
@@ -168,6 +200,11 @@ int wmain(void) {
     expectStartupFailure(L"web", L"Damaged Studio files");
     expectStartupFailure(L"denied", L"Check permissions");
     expectStartupFailure(L"offline", L"127.0.0.1 unavailable");
+    assert(MoveFileW(L"runtime\\node.exe", L"node.saved"));
+    assert(CopyFileW(L"retry.exe", L"runtime\\node.exe", TRUE));
+    expectClosedOutput(L"broken", L"output closed");
+    expectClosedOutput(L"broken-busy", L"Ports 17471-17480 busy");
+    assert(MoveFileExW(L"node.saved", L"runtime\\node.exe", MOVEFILE_REPLACE_EXISTING));
 
     startAttempt(L"hang");
     ULONGLONG until = GetTickCount64() + 10000;
