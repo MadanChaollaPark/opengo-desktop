@@ -13,7 +13,7 @@ function checkEngine(state) {
   }
 }
 
-export async function runReview(origin, resources, file, visits, signal) {
+export async function runReview(origin, resources, file, visits, signal, onProgress) {
   assert.ok(Number.isSafeInteger(visits) && visits > 0, 'Expected a positive integer visit target');
   const fromApp = name => import(pathToFileURL(join(resources, 'opengo/app/web/js', name)));
   const { parseSgfBytes } = await fromApp('sgf.mjs');
@@ -22,6 +22,7 @@ export async function runReview(origin, resources, file, visits, signal) {
   const game = new Game(parseSgfBytes(await readFile(file))[0]);
   const line = game.line();
   const segments = analysisSegments(game, line);
+  const total = segments.reduce((sum, segment) => sum + segment.targets.size, 0);
   const results = new Map();
   const counts = [];
   let first;
@@ -67,6 +68,7 @@ export async function runReview(origin, resources, file, visits, signal) {
           first ??= Math.round(performance.now() - start);
           pending.delete(result.turnNumber);
           counts.push(count);
+          onProgress?.(counts.length, total, count, Math.round(performance.now() - start));
           for (const key of segment.targets.get(result.turnNumber)) results.set(key, result);
         }
         if (!pending.size) break;
@@ -115,7 +117,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const settings = await fetch(origin + 'api/settings', { signal });
   assert.equal(settings.status, 200, 'Could not read benchmark settings');
   const { maxTime: timeLimitSeconds, numThreads } = await settings.json();
-  const stats = await runReview(origin, resources, file, Number(visits), signal);
+  let lastReport = 0;
+  const stats = await runReview(origin, resources, file, Number(visits), signal, (done, total, count, elapsed) => {
+    if (total <= 50) return;
+    if (done === 1 || done === total || done % 25 === 0 || elapsed - lastReport >= 60000) {
+      lastReport = elapsed;
+      console.error(`Review progress ${done}/${total}, ${count} ${count === 1 ? 'visit' : 'visits'}, ${elapsed} ms`);
+    }
+  });
   if (expectedMoves !== undefined) {
     assert.equal(stats.positions, Number(expectedMoves) + 1, 'Unexpected number of reviewed positions');
     assert.equal(stats.swings, Number(expectedMoves), 'Unexpected number of move evaluations');

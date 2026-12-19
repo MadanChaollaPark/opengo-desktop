@@ -34,7 +34,7 @@ test('package reviews release their event stream and cancel only their own unfin
   t.after(() => rmSync(resources, { recursive: true, force: true, maxRetries: 3 }));
   pinnedSource(root, join(resources, 'opengo'));
   for (const mode of ['rejected', 'disconnected', 'aborted', 'engine failure', 'invalid visits',
-    'missing final flag', 'no results', 'invalid last turn', 'complete', 'UTF-16', 'cli']) {
+    'missing final flag', 'no results', 'invalid last turn', 'complete', 'UTF-16', 'cli', 'long cli']) {
     await t.test(mode, async t => {
       let stream, closed, submitted;
       const cancelled = [];
@@ -96,9 +96,11 @@ test('package reviews release their event stream and cancel only their own unfin
       server.listen(0, '127.0.0.1');
       await once(server, 'listening');
       const origin = 'http://127.0.0.1:' + server.address().port + '/';
-      if (mode === 'cli') {
+      if (mode === 'cli' || mode === 'long cli') {
+        const long = mode === 'long cli';
         const child = spawn(process.execPath, [join(import.meta.dirname, 'review-runner.mjs'), origin,
-          resources, join(import.meta.dirname, 'sample.sgf'), '2', '16'], { timeout: 10000, windowsHide: true });
+          resources, join(import.meta.dirname, long ? 'long.sgf' : 'sample.sgf'), '2', long ? '200' : '16'],
+          { timeout: 10000, windowsHide: true });
         let output = '', log = '';
         child.stdout.on('data', chunk => { output += chunk; });
         child.stderr.on('data', chunk => { log += chunk; });
@@ -106,8 +108,15 @@ test('package reviews release their event stream and cancel only their own unfin
         const stats = JSON.parse(output.slice(output.indexOf('{')));
         assert.equal(stats.timeLimitSeconds, 0);
         assert.equal(stats.numThreads, 4);
-        assert.equal(stats.meanVisits, 2.06);
-        assert.doesNotMatch(output, /private-path/);
+        assert.equal(stats.meanVisits, long ? 2 : 2.06);
+        assert.doesNotMatch(output + log, /private-path/);
+        assert.doesNotMatch(output, /Review progress/);
+        if (long) {
+          assert.match(log, /Review progress 1\/201, 1 visits?, \d+ ms/);
+          assert.match(log, /Review progress 100\/201, 2 visits, \d+ ms/);
+          assert.match(log, /Review progress 201\/201, 2 visits, \d+ ms/);
+          assert.ok(log.split('Review progress').length < 20);
+        } else assert.doesNotMatch(log, /Review progress/);
         return;
       }
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(mode === 'engine failure' ? 2500 : 10000)]);

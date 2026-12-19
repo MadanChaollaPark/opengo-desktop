@@ -125,6 +125,8 @@ To benchmark a running build, pass its local URL with trailing slash, resources 
 
 The `visits` field records the requested target. Check `min`, `meanVisits`, `max`, `belowRequested` and `aboveRequested` for actual search depth. A time limit can shorten a search, and multiple threads can finish above the target. The command also records `timeLimitSeconds` (zero means unlimited) and `numThreads` from Settings for comparison between builds.
 
+For reviews over 50 positions, the runner writes progress to standard error after the first result, every 25 positions, and on completion. If a minute passes between updates, the next result also triggers a report. Each update shows the latest position’s visit count and total elapsed time. Standard output still contains just the final summary.
+
 ```sh
 "$app/Contents/Helpers/node" tests/review-runner.mjs http://127.0.0.1:17471/ "$app/Contents/Resources" tests/long.sgf 125
 ```
