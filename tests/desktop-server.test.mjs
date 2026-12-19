@@ -848,6 +848,17 @@ test('the last fallback port announces readiness and starts setup once', t => {
   ]);
 });
 
+test('server errors after readiness run cleanup without rebinding or reporting a startup collision', t => {
+  for (const code of ['EMFILE', 'EADDRINUSE']) {
+    const child = launch(t, { RUNTIME_ERROR: code });
+    assert.equal(child.status, 1, child.stderr);
+    assert.deepEqual(child.stdout.trim().split(/\r?\n/), [
+      'bind 127.0.0.1 17471', 'OPENGO_READY http://127.0.0.1:17471/', 'engine', 'setup', 'closing',
+    ]);
+    assert.match(child.stderr, new RegExp('local server failed.*' + code));
+  }
+});
+
 test('losing the readiness pipe before a fallback bind skips KataGo startup', async t => {
   const child = spawn(process.execPath, ['desktop-server.cjs'], serverOptions(t, {
     FREE_PORT: '17472', BIND_ON_STDIN: 'data',

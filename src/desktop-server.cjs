@@ -97,6 +97,7 @@ if (override === '' || !Number.isInteger(preferredPort) || preferredPort < 0 || 
 }
 const lastPort = Math.min(preferredPort + 9, 65535);
 let port = preferredPort;
+let ready = false;
 let stopping = false;
 
 function shutdown() {
@@ -113,14 +114,21 @@ function shutdown() {
     console.error('OpenGo local server shutdown timed out after 8 seconds.');
     process.exit(1);
   }, 8000).unref();
-  app.close().then(() => process.exit(0), error => {
+  app.close().then(() => process.exit(), error => {
     console.error(error);
     process.exit(1);
   });
 }
 
 app.server.on('error', error => {
-  if (!stopping && error.code === 'EADDRINUSE' && preferredPort > 0) {
+  // Once the launcher knows our address, a new port cannot repair a
+  // runtime failure. Stop the engine and drain saves before reporting it.
+  if (ready || stopping) {
+    console.error('OpenGo local server failed:', error);
+    process.exitCode = 1;
+    return shutdown();
+  }
+  if (error.code === 'EADDRINUSE' && preferredPort > 0) {
     if (port < lastPort) {
       // The original listen callback is still waiting for the first successful bind.
       app.server.listen(++port, '127.0.0.1');
@@ -163,5 +171,6 @@ app.server.listen(port, '127.0.0.1', () => {
   } catch {
     return shutdown();
   }
+  ready = true;
   if (!app.startEngine()) app.startSetup();
 });

@@ -24,10 +24,17 @@ exports.createServer = () => {
   };
   const app = {
     server,
-    startEngine() { trace('engine'); return false; },
+    startEngine() {
+      trace('engine');
+      if (process.env.RUNTIME_ERROR) {
+        const code = process.env.RUNTIME_ERROR;
+        process.nextTick(() => server.emit('error', Object.assign(new Error(code), { code })));
+      }
+      return false;
+    },
     startSetup() { trace('setup'); },
     async close() {
-      if (bindOn || process.env.STALL_CLOSE) trace('closing');
+      if (bindOn || process.env.STALL_CLOSE || process.env.RUNTIME_ERROR) trace('closing');
       if (process.env.STALL_CLOSE === 'idle') await new Promise(() => {});
       if (process.env.STALL_CLOSE) {
         // Like an open connection, keep the event loop alive while close waits.
