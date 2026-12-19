@@ -95,7 +95,9 @@ Both builds check `vendor/opengo.bundle` in an empty Git repository before downl
 - Run `./scripts/build-dmg.sh` on Apple Silicon with Xcode, CMake and Ninja. It builds both engines and links the Metal backend against static Protobuf and Abseil libraries. Check `.build/metal-build.log` for build diagnostics.
 - Run `node --test tests/*.test.mjs` on the Mac build host for launcher and packaging tests.
 
-On Windows with LLVM-MinGW on PATH, `node --test tests/windows-retry.test.mjs` exercises launcher recovery and shutdown with a local test server. Run the following commands in PowerShell from the checkout to check an extracted package. Each run uses a fresh profile, loads Studio, checks all 17 positions in the sample game and verifies that Quit releases the server port.
+On Windows with LLVM-MinGW on PATH, `node --test tests/windows-retry.test.mjs` exercises launcher recovery and shutdown with a local test server. To inspect the extracted folder without launching its executables, run `node tests/verify-packages.mjs --windows-dir C:\Games\OpenGo` from the checkout with Git and Node.js 24 on PATH. This checks the executable headers, model, desktop bootstrap, pinned app files and the full Studio checksum list.
+
+Run the following commands in PowerShell from the checkout to test an extracted package. Each run uses a fresh profile, loads Studio, checks all 17 positions in the sample game and verifies that Quit releases the server port.
 
 The first command also reviews the 200-move game at 24 and 125 requested visits. Omit `-LongGame` for a shorter run. The second command simulates a missing OpenCL executable in the test profile and checks that the bundled Eigen CPU engine completes the review.
 

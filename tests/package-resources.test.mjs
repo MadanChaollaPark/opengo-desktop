@@ -1,0 +1,65 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import test from 'node:test';
+import { files, verifyApp } from './package-resources.mjs';
+
+function fixture(t) {
+  const root = mkdtempSync(join(tmpdir(), 'OpenGo verification '));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const source = join(root, 'source');
+  const dir = join(root, 'package');
+  const app = join(source, 'app');
+  const manifest = join(dir, 'web.sha256');
+  const entries = [];
+  for (const name of ['server/server.js', 'web/css/studio.css', 'web/js/studio.mjs', 'web/js/imported.mjs', 'web/index.html']) {
+    const content = name + ' 한글\n';
+    const path = join(app, name);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, content);
+    if (name.startsWith('web/')) {
+      const hash = createHash('sha256').update(content).digest('hex');
+      entries.push(hash + '  ' + name.slice(4));
+    }
+  }
+  const paths = files(app);
+  const packaged = join(dir, 'opengo/app');
+  cpSync(app, packaged, { recursive: true });
+  const save = lines => writeFileSync(manifest, lines.join('\r\n') + '\r\n');
+  return { entries, save, packaged, verify: () => verifyApp(dir, { source, paths }) };
+}
+
+test('package verification requires every Studio asset exactly once, including imported modules', t => {
+  const { entries, save, verify } = fixture(t);
+  assert.throws(verify, /web\.sha256/);
+  save(entries);
+  verify();
+  save(entries.filter(line => !line.includes('imported.mjs')));
+  assert.throws(verify, /Missing.*imported\.mjs/);
+  save([...entries, entries[1]]);
+  assert.throws(verify, /duplicate.*studio\.mjs/);
+  save(['invalid']);
+  assert.throws(verify, /Invalid web\.sha256/);
+  save([entries[0].slice(0, 66) + '../outside', ...entries.slice(1)]);
+  assert.throws(verify, /Invalid web\.sha256/);
+  save(['0'.repeat(64) + entries[0].slice(64), ...entries.slice(1)]);
+  assert.throws(verify, /Wrong Studio checksum/);
+});
+
+test('an extra file or an altered file cannot pass against a pinned checkout', t => {
+  const { entries, save, packaged, verify } = fixture(t);
+  save(entries);
+  const extra = join(packaged, 'server/extra.js');
+  writeFileSync(extra, 'unexpected');
+  assert.throws(verify, /Unexpected or missing/);
+  rmSync(extra);
+  writeFileSync(join(packaged, 'server/server.js'), 'different');
+  assert.throws(verify, /Differs from Git: server\/server\.js/);
+  writeFileSync(join(packaged, 'server/server.js'), 'server/server.js 한글\n');
+  writeFileSync(join(packaged, 'web/js/imported.mjs'), 'changed');
+  const digest = createHash('sha256').update('changed').digest('hex');
+  save(entries.map(line => line.includes('imported.mjs') ? digest + '  js/imported.mjs' : line));
+  assert.throws(verify, /Differs from Git: web\/js\/imported\.mjs/);
+});

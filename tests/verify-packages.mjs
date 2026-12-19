@@ -1,22 +1,18 @@
-// Compare a Windows ZIP and a mounted Mac image with the pinned Git bundle.
-// Run on the Mac build host before distributing the pair.
+// Compare a Windows ZIP and a mounted Mac image, or check an extracted Windows build alone.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { pinnedSource, regularFile as read, verifyResources } from './package-resources.mjs';
 
-const [mac, zip] = process.argv.slice(2);
-assert.ok(mac && zip, 'Expected paths to OpenGo.app and the Windows ZIP');
+const [mac, artifact] = process.argv.slice(2);
+assert.ok(mac && artifact && process.argv.length === 4,
+  'Expected OpenGo.app and a Windows ZIP, or --windows-dir and an extracted OpenGo folder');
+const directoryOnly = mac === '--windows-dir';
 const tmp = mkdtempSync(join(tmpdir(), 'OpenGo verify '));
 const repo = resolve(import.meta.dirname, '..');
-const pin = readFileSync(join(repo, 'vendor/opengo.commit'), 'utf8').trim();
-const read = file => readFileSync(file);
-function files(dir) {
-  return readdirSync(dir, { recursive: true, withFileTypes: true })
-    .filter(entry => !entry.isDirectory()).map(entry => join(entry.parentPath, entry.name).slice(dir.length + 1)).sort();
-}
+
 function checkPe(file, subsystem) {
   const binary = read(file);
   assert.equal(binary.subarray(0, 2).toString(), 'MZ');
@@ -26,13 +22,8 @@ function checkPe(file, subsystem) {
   assert.equal(binary.readUInt16LE(pe + 24), 0x20b, file + ' must be PE32+');
   assert.equal(binary.readUInt16LE(pe + 24 + 68), subsystem, file + ' subsystem');
 }
-try {
-  const source = join(tmp, 'source');
-  execFileSync('git', ['clone', '--quiet', '--no-checkout', join(repo, 'vendor/opengo.bundle'), source]);
-  execFileSync('git', ['-C', source, 'checkout', '--quiet', pin, '--', 'app/server', 'app/web']);
-  const paths = files(join(source, 'app'));
-  execFileSync('unzip', ['-q', resolve(zip), '-d', tmp]);
-  const win = join(tmp, 'OpenGo');
+
+function verifyWindows(win) {
   checkPe(join(win, 'OpenGo.exe'), 2);
   checkPe(join(win, 'runtime/node.exe'), 3);
   for (const backend of ['opencl', 'eigen']) {
@@ -42,22 +33,30 @@ try {
       assert.ok(read(join(dir, lib)).length > 0);
     }
   }
+}
+
+function verifyMac(mac) {
   execFileSync('codesign', ['--verify', '--deep', '--strict', mac]);
   for (const file of ['MacOS/OpenGo', 'Helpers/katago', 'Helpers/katago-cpu', 'Helpers/node']) {
     const path = join(mac, 'Contents', file);
     const version = execFileSync('xcrun', ['vtool', '-show-build', path], { encoding: 'utf8' }).match(/minos\s+(\d+\.\d+)/);
     assert.ok(version && +version[1] <= 14, file + ' deployment target');
   }
-  for (const dir of [join(mac, 'Contents/Resources'), join(win, 'resources')]) {
-    assert.equal(read(join(dir, 'upstream.commit')).toString().trim(), pin);
-    assert.deepEqual(read(join(dir, 'desktop-server.cjs')), read(join(repo, 'src/desktop-server.cjs')));
-    const hash = createHash('sha256').update(read(join(dir, 'model.bin.gz'))).digest('hex');
-    assert.equal(hash, '9d7a6afed8ff5b74894727e156f04f0cd36060a24824892008fbb6e0cba51f1d');
-    const actual = join(dir, 'opengo/app');
-    assert.deepEqual(files(actual), paths);
-    for (const file of paths) assert.ok(read(join(actual, file)).equals(read(join(source, 'app', file))), file);
+}
+
+try {
+  const pinned = pinnedSource(repo, join(tmp, 'source'));
+  const unpacked = join(tmp, 'windows');
+  const win = directoryOnly ? resolve(artifact) : join(unpacked, 'OpenGo');
+  if (!directoryOnly) execFileSync('unzip', ['-q', resolve(artifact), '-d', unpacked]);
+  verifyWindows(win);
+  verifyResources(join(win, 'resources'), pinned);
+  if (!directoryOnly) {
+    verifyMac(mac);
+    verifyResources(join(mac, 'Contents/Resources'), pinned);
   }
-  console.log('Verified both packages and ' + paths.length + ' files per platform at ' + pin);
+  const target = directoryOnly ? 'extracted Windows package' : 'both packages';
+  console.log('Verified ' + target + ' with ' + pinned.paths.length + ' pinned app files at ' + pinned.pin);
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }
