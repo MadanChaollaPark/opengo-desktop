@@ -81,20 +81,9 @@ xcrun swiftc -parse-as-library -O -target "arm64-apple-macos$deployment" \
 xcrun swift "$repo/src/Icon.swift" "$stage/OpenGo.iconset"
 iconutil -c icns "$stage/OpenGo.iconset" -o "$resources/OpenGo.icns"
 
-for binary in "$helpers/node" "$helpers/katago" "$helpers/katago-cpu" "$contents/MacOS/OpenGo"; do
-    [[ "$(xcrun lipo -archs "$binary")" == arm64 ]]
-    # Swift's linker can otherwise default to the build host's macOS version.
-    if ! xcrun vtool -show-build "$binary" | awk -v target="$deployment" '
-        $1 == "minos" { seen = 1; if ($2 + 0 > target + 0) newer = 1 }
-        END { exit (!seen || newer) }'; then
-        echo "Invalid minimum macOS version in $binary (expected $deployment or earlier)." >&2
-        exit 1
-    fi
-    if otool -L "$binary" | awk 'NR > 1 { print $1 }' | grep -vE '^(/usr/lib/|/System/Library/)' ; then
-        echo "Unexpected non-system library in $binary" >&2
-        exit 1
-    fi
-done
+# Inspect the launcher and every helper before signing. Swift can otherwise
+# default to the build host's macOS version.
+/bin/bash "$repo/scripts/verify-macos.sh" "$contents" "$deployment"
 
 codesign -f -s - "$helpers/node"
 codesign -f -s - "$helpers/katago"

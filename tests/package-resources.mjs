@@ -77,6 +77,35 @@ export function verifyApp(dir, { source, paths }) {
   assert.equal(remaining.size, 0, 'Missing from web.sha256: ' + [...remaining.keys()].join(', '));
 }
 
+function sameText(packaged, original) {
+  const text = path => regularFile(path).toString('utf8').replaceAll('\r\n', '\n');
+  assert.ok(text(packaged) === text(original), 'Outdated or changed package file: ' + packaged);
+}
+
+export function verifySupportFiles(repo, root, platform) {
+  const windows = platform === 'windows';
+  assert.ok(windows || platform === 'mac');
+  const resources = join(root, windows ? 'resources' : 'Contents/Resources');
+  if (windows) {
+    sameText(join(root, 'sample.sgf'), join(repo, 'tests/sample.sgf'));
+    sameText(join(root, 'README.txt'), join(repo, 'src/Windows.txt'));
+  } else {
+    sameText(join(root, 'Contents/Info.plist'), join(repo, 'src/Info.plist'));
+    assert.ok(regularFile(join(resources, 'OpenGo.icns')).length, 'Missing app icon');
+  }
+  const licenses = join(resources, 'Licenses');
+  for (const name of ['Network-License.txt', 'ThirdParty.txt']) {
+    sameText(join(licenses, name), join(repo, 'src', name));
+  }
+  const specific = windows ? ['CLBlast', 'KataGo-README']
+    : ['Abseil', 'Protobuf', 'UTF8-Range', 'KataGoCoreML', 'KataGoCoreML-Notice'];
+  for (const name of ['Eigen-BSD', 'Eigen-MPL2', 'Filesystem', 'Half', 'JSON', 'KataGo',
+    'Node.js', 'SHA2', 'TCLAP', ...specific]) {
+    const file = join(licenses, name + '.txt');
+    assert.ok(regularFile(file).toString().trim(), 'Empty bundled notice: ' + file);
+  }
+}
+
 export function verifyResources(dir, pinned) {
   assert.equal(readPin(join(dir, 'upstream.commit')), pinned.pin, 'Wrong packaged revision');
   assert.ok(regularFile(join(dir, 'desktop-server.cjs')).equals(pinned.bootstrap), 'Wrong desktop-server.cjs');

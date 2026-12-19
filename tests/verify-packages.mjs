@@ -1,17 +1,18 @@
-// Compare a Windows ZIP and a mounted Mac image, or check Windows independently.
+// Check a mounted Mac app and a Windows ZIP together or independently.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { pinnedSource, regularFile as read, verifyResources, verifyWindowsRuntime } from './package-resources.mjs';
+import { pinnedSource, regularFile as read, verifyResources, verifySupportFiles, verifyWindowsRuntime } from './package-resources.mjs';
 import { unpackWindows } from './package-archive.mjs';
 
 const [target, artifact] = process.argv.slice(2);
 const directoryOnly = target === '--windows-dir';
 const windowsOnly = directoryOnly || target === '--windows-zip';
-assert.ok(target && artifact && process.argv.length === 4 && (windowsOnly || !target.startsWith('-')),
-  'Expected OpenGo.app and a Windows ZIP, --windows-zip and a ZIP, or --windows-dir and an extracted folder');
+const macOnly = target === '--mac-app';
+assert.ok(target && artifact && process.argv.length === 4 && (windowsOnly || macOnly || !target.startsWith('-')),
+  'Expected OpenGo.app and a Windows ZIP, or one path after --mac-app, --windows-zip or --windows-dir');
 const tmp = mkdtempSync(join(tmpdir(), 'OpenGo verify '));
 const repo = resolve(import.meta.dirname, '..');
 
@@ -37,23 +38,24 @@ function verifyWindows(win) {
 
 function verifyMac(mac) {
   execFileSync('codesign', ['--verify', '--deep', '--strict', mac]);
-  for (const file of ['MacOS/OpenGo', 'Helpers/katago', 'Helpers/katago-cpu', 'Helpers/node']) {
-    const path = join(mac, 'Contents', file);
-    const version = execFileSync('xcrun', ['vtool', '-show-build', path], { encoding: 'utf8' }).match(/minos\s+(\d+\.\d+)/);
-    assert.ok(version && +version[1] <= 14, file + ' deployment target');
-  }
+  execFileSync('/bin/bash', [join(repo, 'scripts/verify-macos.sh'), join(mac, 'Contents'), '14.0']);
 }
 
 try {
-  const win = directoryOnly ? resolve(artifact) : await unpackWindows(resolve(artifact), join(tmp, 'windows'));
   const pinned = pinnedSource(repo, join(tmp, 'source'));
-  verifyWindows(win);
-  verifyResources(join(win, 'resources'), pinned);
-  if (!windowsOnly) {
-    verifyMac(target);
-    verifyResources(join(target, 'Contents/Resources'), pinned);
+  if (!macOnly) {
+    const win = directoryOnly ? resolve(artifact) : await unpackWindows(resolve(artifact), join(tmp, 'windows'));
+    verifyWindows(win);
+    verifySupportFiles(repo, win, 'windows');
+    verifyResources(join(win, 'resources'), pinned);
   }
-  const label = directoryOnly ? 'extracted Windows package' : windowsOnly ? 'Windows ZIP' : 'both packages';
+  if (!windowsOnly) {
+    const mac = resolve(macOnly ? artifact : target);
+    verifyMac(mac);
+    verifySupportFiles(repo, mac, 'mac');
+    verifyResources(join(mac, 'Contents/Resources'), pinned);
+  }
+  const label = macOnly ? 'Mac app' : directoryOnly ? 'extracted Windows package' : windowsOnly ? 'Windows ZIP' : 'both packages';
   console.log('Verified ' + label + ' with ' + pinned.paths.length + ' pinned app files at ' + pinned.pin);
 } finally {
   rmSync(tmp, { recursive: true, force: true });

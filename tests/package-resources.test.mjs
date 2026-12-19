@@ -4,7 +4,7 @@ import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
-import { files, verifyApp, verifyWindowsRuntime } from './package-resources.mjs';
+import { files, verifyApp, verifySupportFiles, verifyWindowsRuntime } from './package-resources.mjs';
 
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), 'OpenGo verification '));
@@ -30,6 +30,54 @@ function fixture(t) {
   const save = lines => writeFileSync(manifest, lines.join('\r\n') + '\r\n');
   return { entries, save, packaged, verify: () => verifyApp(dir, { source, paths }) };
 }
+
+test('package checks require the right sample, instructions and platform-specific notices', t => {
+  const repo = mkdtempSync(join(tmpdir(), 'OpenGo support files '));
+  t.after(() => rmSync(repo, { recursive: true, force: true }));
+  function put(file, text) {
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, text);
+  }
+  for (const platform of ['windows', 'mac']) {
+    const root = join(repo, platform);
+    const windows = platform === 'windows';
+    const resources = join(root, windows ? 'resources' : 'Contents/Resources');
+    const docs = windows ? [['tests/sample.sgf', 'sample.sgf'], ['src/Windows.txt', 'README.txt']]
+      : [['src/Info.plist', 'Contents/Info.plist']];
+    for (const [original, copy] of docs) {
+      put(join(repo, original), original + '\r\n');
+      put(join(root, copy), original + '\n');
+    }
+    if (!windows) put(join(resources, 'OpenGo.icns'), 'icon');
+    const licenses = join(resources, 'Licenses');
+    for (const file of ['Network-License.txt', 'ThirdParty.txt']) {
+      put(join(repo, 'src', file), file);
+      put(join(licenses, file), file);
+    }
+    const extra = windows ? ['CLBlast', 'KataGo-README']
+      : ['Abseil', 'Protobuf', 'UTF8-Range', 'KataGoCoreML', 'KataGoCoreML-Notice'];
+    for (const name of ['Eigen-BSD', 'Eigen-MPL2', 'Filesystem', 'Half', 'JSON', 'KataGo',
+      'Node.js', 'SHA2', 'TCLAP', ...extra]) put(join(licenses, name + '.txt'), name);
+    const verify = () => verifySupportFiles(repo, root, platform);
+    verify();
+    const notice = join(licenses, extra[0] + '.txt');
+    put(notice, '  \n');
+    assert.throws(verify, /Empty bundled notice/);
+    put(notice, extra[0]);
+    put(join(licenses, 'ThirdParty.txt'), 'stale');
+    assert.throws(verify, /ThirdParty/);
+    put(join(licenses, 'ThirdParty.txt'), 'ThirdParty.txt');
+    for (const [original, copy] of docs) {
+      const file = join(root, copy);
+      put(file, 'outdated');
+      assert.throws(verify, /Outdated/);
+      rmSync(file);
+      assert.throws(verify, /ENOENT/);
+      put(file, original + '\n');
+    }
+    verify();
+  }
+});
 
 test('Windows runtime checks detect changed bytes, missing DLLs and unexpected files', t => {
   const runtime = mkdtempSync(join(tmpdir(), 'OpenGo runtime '));

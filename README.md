@@ -110,7 +110,9 @@ The first command also reviews the 200-move game at 24 and 125 requested visits.
 .\tests\verify-windows.ps1 -App C:\Games\OpenGo -ForceFallback
 ```
 
-On Mac, test a mounted DMG without Homebrew access. The second command simulates an unavailable primary engine.
+On the Mac build host, check a mounted DMG on its own with `node tests/verify-packages.mjs --mac-app /Volumes/OpenGo/OpenGo.app`. This verifies the signature, checks arm64 architecture, deployment targets and linked libraries for all four executables, and compares the app resources with Git.
+
+To run the mounted app without Homebrew access, use these commands. The second command simulates an unavailable primary engine.
 
 ```sh
 app=/Volumes/OpenGo/OpenGo.app
@@ -123,6 +125,8 @@ To benchmark a running build, pass its local URL with trailing slash, resources 
 ```sh
 "$app/Contents/Helpers/node" tests/review-runner.mjs http://127.0.0.1:17471/ "$app/Contents/Resources" tests/long.sgf 125
 ```
+
+Package checks also compare the Windows sample game and instructions or the Mac app metadata with the checkout. Both platforms require the bundled notices and licenses.
 
 Keep the generated `.zip.sha256` beside the ZIP. Both ZIP checks below stream the archive through SHA-256, require the checksum to name that exact file and check the member paths before extracting into a temporary directory. A matching checksum detects corruption. It does not authenticate the publisher.
 
